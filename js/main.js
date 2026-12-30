@@ -62,6 +62,7 @@ const MAPS = {
   jumps: { name: 'Jump park', build: group => circuit(group, 'jumps') },
   bikernieki: { name: 'Biķernieki', build: group => circuit(group, 'bikernieki') },
   bikerx: { name: 'Biķernieki RX', build: group => circuit(group, 'bikerx') },
+  derby: { name: 'Derby arena', build: async group => (await import('./derby.js')).buildDerby(group, { scene, hide: hideFromPaint, cars: CARS, smoke, chips, look: () => reflections.map, sound: () => sound, flow: { smash: n => flow.smash(n), ram: v => flow.ram(v), wreck: t => flow.wreck(t), fresh: () => flow.fresh() }, held: () => flow.held || flow.over || !started, online: () => together.state === 'on' }) },
   riga: { name: 'Riga streets', build: async group => (await import('./riga.js')).buildRiga(group, { groundMaterial: createGroundMaterial(), pavementMaterial: createPavementMaterial() }) },
 };
 // The start screen has a place of its own: the car in front of the roastery. The chosen map is loaded meanwhile, but not shown.
@@ -82,7 +83,7 @@ async function useMap(id) {
       if (mapId) { if (started) note(`Loading ${M.name}…`, 60000); await new Promise(r => setTimeout(r, 240)); }
       const group = new THREE.Group(); group.visible = false; scene.add(group);
       try { M.made = await M.build(group); M.group = group; } catch (e) { scene.remove(group); throw e; }
-      group.add(startGrid(M.made)); M.tall = M.made.boxes.filter(b => b.x1 - b.x0 > 3 && b.z1 - b.z0 > 3);
+      if (!M.made.noGrid) group.add(startGrid(M.made)); M.tall = M.made.boxes.filter(b => b.x1 - b.x0 > 3 && b.z1 - b.z0 > 3);
       if (M.made.track) { 
         const knots = (await import(`./line-${id}.js`)).default, line = M.line = createRacingLine(M.made.track, knots, id, M.made.groundY); line.group.userData.ground = true; group.add(line.group);
         M.lapsOf = {}; hideFromPaint.push(line.group);
@@ -212,7 +213,7 @@ function showAids() {
   if (laps) laps.on = aids.ghost; if (line) line.group.visible = aids.line; $('legend').hidden = !(line && aids.line);
   for (const k in aids) { $('aid-' + k).setAttribute('aria-pressed', String(aids[k])); $('aid-' + k).lastElementChild.textContent = aids[k] ? 'On' : 'Off'; }
 }
-function setAid(k) { aids[k] = !aids[k]; showAids(); note(`${AIDS[k]} ${aids[k] ? 'on' : 'off'}${line ? '' : '. You can see it on every map but the city'}`, line ? 1600 : 3500); try { localStorage.setItem('drift-aids', JSON.stringify(aids)); } catch { /* storage is optional */ } }
+function setAid(k) { aids[k] = !aids[k]; showAids(); note(`${AIDS[k]} ${aids[k] ? 'on' : 'off'}${line ? '' : '. You can see it on every map with a lap'}`, line ? 1600 : 3500); try { localStorage.setItem('drift-aids', JSON.stringify(aids)); } catch { /* storage is optional */ } }
 for (const k in aids) $('aid-' + k).addEventListener('click', e => { setAid(k); e.currentTarget.blur(); });
 function mute() { const m = sound?.toggleMute(); $('mute').textContent = m ? 'Sound off' : 'Sound on'; $('mute').setAttribute('aria-pressed', String(!m)); note(m ? 'Sound off' : 'Sound on'); }
 $('mute').addEventListener('click', e => { mute(); e.currentTarget.blur(); });
@@ -229,9 +230,10 @@ const ZERO = { steer: 0, gas: 0, brake: 0, hand: false, clutch: false };
 const air = { y: 0, vy: 0, up: 0, ground: 0 };
 // On a track the car goes back on the road where it is, still rolling, and the lap goes on.
 function reset(fresh = false) {
-  const T = city.track, here = T && !fresh && started ? (T.follow ? T.follow(car.x, car.z, laps?.at).s : T.locate(car.x, car.z).s) : null;
+  const old = car, T = city.track, here = T && !fresh && started ? (T.follow ? T.follow(car.x, car.z, laps?.at).s : T.locate(car.x, car.z).s) : null;
   if (here !== null) { const way = T.branchAt?.(car.x, car.z), [x, z] = way ? [way.x, way.z] : T.pathAt(here), [tx, tz] = T.dirAt(here); car = createCar(x, z, way ? way.h : Math.atan2(tx, tz)); car.u = 8; car.wheel = car.back = 8 / CAR.wheelR; car.gear = 1; }
-  else { const p = gridPlace(city, together.slot); car = createCar(p.x, p.z, p.h); laps?.stop(); lapFirst = true; damage.repair(); chips.clear(); }
+  else { const p = gridPlace(city, together.slot); car = createCar(p.x, p.z, p.h); laps?.stop(); lapFirst = true; if (!city.derby || fresh || !started) { damage.repair(); chips.clear(); } }
+  if (city.derby) { if (fresh || !started) city.derby.reset(carId); else Object.assign(car, createCar(old.x, old.z, Math.atan2(-old.x, -old.z))); }
   line?.restart(); camYaw = car.h; lean = { roll: 0, pitch: 0 }; Object.assign(air, { y: city.snow || city.hills ? level(car.x, car.z).y : 0, vy: 0, up: 0 }); air.ground = air.y; if (here !== null) return;
   for (const c of cones) Object.assign(c, { x: c.home[0], z: c.home[1], y: 0, vx: 0, vz: 0, vy: 0, tilt: 0, yaw: 0, hit: false });
   drawCones();
@@ -305,7 +307,7 @@ function collide() {
     const hits = [[CAR.half, CAR.front], [-CAR.half, CAR.front], [CAR.half, CAR.back], [-CAR.half, CAR.back]].map(([l, f]) => { const [x, z] = world(l, f); return { x, z, d: city.outside(x, z) }; }).filter(p => p.d > 0);
     if (hits.length) {
       const most = Math.max(...hits.map(p => p.d)), near = hits.filter(p => p.d > most - .12), x = near.reduce((a, p) => a + p.x, 0) / near.length, z = near.reduce((a, p) => a + p.z, 0) / near.length;
-      const gx = city.outside(x + .4, z) - city.outside(x - .4, z), gz = city.outside(x, z + .4) - city.outside(x, z - .4), g = Math.hypot(gx, gz); if (g > .05) bump(x, z, -gx / g, -gz / g, Math.min(.35, most), !city.snow, city.tight ? 'wall' : 'rail');
+      const gx = city.outside(x + .4, z) - city.outside(x - .4, z), gz = city.outside(x, z + .4) - city.outside(x, z - .4), g = Math.hypot(gx, gz); if (g > .05) bump(x, z, -gx / g, -gz / g, Math.min(.35, most), !city.snow, city.tight || city.derby ? 'wall' : 'rail');
     }
   }
   const B = city.bounds; car.x = Math.min(B.x1 - .5, Math.max(B.x0 + .5, car.x)); car.z = Math.min(B.z1 - .5, Math.max(B.z0 + .5, car.z));
@@ -339,7 +341,7 @@ function moveCones(dt) {
 // The other player's car. Each device moves only its own car, so whoever sees the hit first takes half of the shock and sends the other half over.
 // For a moment after that the two only keep apart, or the same hit would count again and again.
 function meet() {
-  for (const o of together.solids()) {
+  for (const o of city.derby ? [...together.solids(), ...city.derby.solids()] : together.solids()) {
     if (Math.abs(o.x - car.x) > 6 || Math.abs(o.z - car.z) > 6 || Math.abs(o.y - lift.y) > 1.4) continue;
     const s = Math.sin(car.h), c = Math.cos(car.h), S = Math.sin(o.h), C = Math.cos(o.h), mine = [CAR.front - CAR.half, (CAR.front + CAR.back) / 2, CAR.back + CAR.half], theirs = [o.front - o.half, (o.front + o.back) / 2, o.back + o.half]; let most = 0, hit = null;
     for (const f of mine) for (const g of theirs) { const ax = car.x + f * s, az = car.z + f * c, bx = o.x + g * S, bz = o.z + g * C, dx = ax - bx, dz = az - bz, d = Math.hypot(dx, dz) || 1e-3, deep = CAR.half + o.half - d; if (deep > most) { most = deep; hit = [ax - dx / d * CAR.half, az - dz / d * CAR.half, dx / d, dz / d]; } }
@@ -348,7 +350,7 @@ function meet() {
     const vx = s * car.u + c * car.v, vz = c * car.u - s * car.v, was = car.r, du = s * o.vx + c * o.vz, dv = c * o.vx - s * o.vz;
     car.u -= du; car.v -= dv; bump(x, z, nx, nz, most * .5, true, 'car'); car.u += du; car.v += dv;
     const px = (s * car.u + c * car.v - vx) / 2, pz = (c * car.u - s * car.v - vz) / 2; car.r = (car.r + was) / 2; if (Math.hypot(px, pz) < .15) continue;
-    car.u = s * (vx + px) + c * (vz + pz); car.v = c * (vx + px) - s * (vz + pz); together.shove(o.id, [x, z, -px, -pz]);
+    car.u = s * (vx + px) + c * (vz + pz); car.v = c * (vx + px) - s * (vz + pz); (o.bot ? city.derby : together).shove(o.id, [x, z, -px, -pz]);
   }
 }
 // The other half of a hit, sent by the other player's device.
@@ -408,7 +410,7 @@ function advance(dt, input) {
   // A battered car is weaker and pulls to the side that was hit in front.
   const h = damage.hurt, hurtInput = h.all ? { ...input, steer: Math.max(-1, Math.min(1, input.steer + h.pull * Math.min(1, Math.abs(car.u) / 8))) } : input;
   // Walls are checked every 1/120 s, so a fast car can't jump through one.
-  while (left >= DT) { step(car, hurtInput, DT, h.all ? Object.assign(worn, now, { power: now.power * (1 - .42 * h.front) }) : now); left -= DT; if (++steps % 4 === 0) { collide(); meet(); if (city.snow) snowDrive(DT * 4); else if (city.dry) { trackDrive(DT * 4); if (city.hills) hillDrive(DT * 4); } } }
+  while (left >= DT) { step(car, hurtInput, DT, h.all ? Object.assign(worn, now, { power: now.power * (1 - .42 * h.front) }) : now); left -= DT; if (++steps % 4 === 0) { collide(); meet(); if (city.derby) { const k = 1 - city.derby.step(DT * 4, car, CARS[carId].size); car.u *= k; car.v *= k; } if (city.snow) snowDrive(DT * 4); else if (city.dry) { trackDrive(DT * 4); if (city.hills) hillDrive(DT * 4); } } }
   if (wait) Object.assign(car, wait, { u: 0, v: 0, r: 0 });         // front-wheel drive would pull the car over the line against its handbrake
   moveCones(dt);
 }
@@ -453,7 +455,7 @@ function effects(dt, input) {
   const heard = { wet, speed, air: flying ? 1 : 0 };
   if (city.dry) {
     Object.assign(heard, { gravel: Math.max(sunk, loose * .55), grass: Math.max(0, off - sunk), wet: 0 });
-    const T = city.track; heard.kerb = Math.min(1, [[t, CAR.a], [-t, CAR.a], [t, -CAR.b], [-t, -CAR.b]].reduce((q, [l, f]) => { const at = T.locate(...world(l, f)), a = Math.abs(at.d) - T.HALF; return q + (a > 0 && a < T.KERB ? T.kerbAt(at.s, at.d) * .5 : 0); }, 0));
+    const T = city.track; if (T) heard.kerb = Math.min(1, [[t, CAR.a], [-t, CAR.a], [t, -CAR.b], [-t, -CAR.b]].reduce((q, [l, f]) => { const at = T.locate(...world(l, f)), a = Math.abs(at.d) - T.HALF; return q + (a > 0 && a < T.KERB ? T.kerbAt(at.s, at.d) * .5 : 0); }, 0));
     heard.crowd = nearCrowd();
   }
   sound?.update(dt, car, input, heard);
@@ -477,7 +479,8 @@ function drawMap() {
   const size = 150;
   if (!mapImage) { mapImage = document.createElement('canvas'); mapImage.width = mapImage.height = size * 2; mapInfo = city.minimap(mapImage.getContext('2d'), size * 2); }
   map.clearRect(0, 0, size * 2, size * 2); map.drawImage(mapImage, 0, 0);
-  for (const [x, z, color] of together.dots()) { map.fillStyle = color; map.strokeStyle = '#1c1424'; map.lineWidth = 3; map.beginPath(); map.arc(mapInfo.ox + x * mapInfo.scale, mapInfo.oy + z * mapInfo.scale, 9, 0, 7); map.stroke(); map.fill(); }
+  if (city.derby) { map.fillStyle = '#e0b072'; for (const [x, z] of city.derby.boxDots()) map.fillRect(mapInfo.ox + x * mapInfo.scale - 2, mapInfo.oy + z * mapInfo.scale - 2, 4, 4); }
+  for (const [x, z, color] of city.derby ? [...together.dots(), ...city.derby.dots()] : together.dots()) { map.fillStyle = color; map.strokeStyle = '#1c1424'; map.lineWidth = 3; map.beginPath(); map.arc(mapInfo.ox + x * mapInfo.scale, mapInfo.oy + z * mapInfo.scale, 9, 0, 7); map.stroke(); map.fill(); }
   map.save(); map.translate(mapInfo.ox + car.x * mapInfo.scale, mapInfo.oy + car.z * mapInfo.scale); map.rotate(Math.PI - car.h);
   map.fillStyle = '#ff5a3c'; map.strokeStyle = '#fff6ee'; map.lineWidth = 3; map.beginPath(); map.moveTo(0, -13); map.lineTo(9, 11); map.lineTo(0, 6); map.lineTo(-9, 11); map.closePath(); map.stroke(); map.fill(); map.restore();
 }

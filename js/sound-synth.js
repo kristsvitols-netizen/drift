@@ -250,3 +250,13 @@ export function streetEcho() {
     filterShot(out, x => hp(lp(x))); let e = 0; for (const v of out) e += v * v; const k = 1 / Math.sqrt(e); return fadeEnds(out.map(v => v * k), 0.1);
   });
 }
+
+// Cardboard: a hollow thump, then the crackle of board that folds and tears. `soft` is only the thump.
+export function box(soft) {
+  const n = Math.round(RATE * (soft ? .16 : .42)), out = new Float32Array(n); let low = 0, mid = 0, tear = 0, top = 0;
+  for (let i = 0; i < n; i++) {
+    const t = i / RATE, x = Math.random() * 2 - 1; low += (x - low) * .035; mid += (x - mid) * .22; if (Math.random() < .012 * Math.exp(-t * 7)) tear = .5 + Math.random() * .8; tear *= .9965; top += (mid - low - top) * .8;
+    out[i] = Math.sin(6.283 * (96 * t - 60 * t * t)) * Math.exp(-t * 34) * .75 + low * 3.2 * Math.exp(-t * 26) + (soft ? 0 : top * (tear * 1.3 + .5 * Math.exp(-t * 22)) * Math.exp(-t * 7.5));
+  }
+  let most = 0; for (const v of out) most = Math.max(most, Math.abs(v)); const k = .9 / most, fade = Math.min(n, 400); for (let i = 0; i < n; i++) out[i] *= k * Math.min(1, i / 30, (n - i) / fade); return out;
+}
