@@ -7,7 +7,7 @@ import { buildCity, SPAWN } from './city.js';
 import { groundY as groundAt } from './city-plan.js';
 import { createGhost, createLaps, clockText } from './laps.js';
 import { gridPlace, startGrid } from './start-grid.js';
-import { createRacingLine } from './racing-line.js';
+import { createRacingLine, VANS } from './racing-line.js';
 import { buildCar } from './car.js';
 import { buildTourneo } from './car-tourneo.js';
 import { buildE36 } from './car-e36.js';
@@ -23,6 +23,7 @@ import { createPhoto } from './photo.js';
 import { buildRoastery, HOME } from './roastery.js';
 import { coffeeStand } from './coffee.js';
 import { createDamage, createChips, LEAST } from './damage.js';
+import { quickest } from './pace.js';
 import { createCar, step, CAR, DEFAULT_TUNE, useSpec } from './physics.js';
 
 const $ = id => document.getElementById(id), DEG = 180 / Math.PI;
@@ -46,7 +47,7 @@ function takeCar(id) {
   carId = id; ({ model, flames, reflections, damage } = K); useSpec(id); voiceOf();
 }
 let sound = null;
-function voiceOf() { sound?.engine(...CARS[carId].voice); }
+function voiceOf() { sound?.engine(...CARS[carId].voice, CAR.redline); }
 takeCar(carId);
 try { sound = createSound({ onPop: p => { flames.pop(p); flow.pop(); } }); } catch (e) { console.warn('No sound:', e); }
 voiceOf();
@@ -95,12 +96,14 @@ async function useMap(id) {
       try { M.made = await M.build(group); M.group = group; } catch (e) { scene.remove(group); throw e; }
       if (!M.made.noGrid) group.add(startGrid(M.made)); M.tall = M.made.boxes.filter(b => b.x1 - b.x0 > 3 && b.z1 - b.z0 > 3);
       if (M.made.track) { 
-        const knots = (await import(`./line-${id}.js`)).default, line = M.line = createRacingLine(M.made.track, knots, id, M.made.groundY); line.group.userData.ground = true; group.add(line.group);
-        M.lapsOf = {}; hideFromPaint.push(line.group);
+        const knots = (await import(`./line-${id}.js`)).default; M.lines = {};
+        // The line is as fast as the car can follow it, so each van has one of its own.
+        M.lineOf = car => { const k = VANS[car] ? car : 'car', was = M.lines[k]; if (was) return was; const l = M.lines[k] = createRacingLine(M.made.track, knots, id, M.made.groundY, car); l.group.userData.ground = true; group.add(l.group); hideFromPaint.push(l.group); return l; };
+        M.lapsOf = {};
         M.guide = dt => { const q = line.guide(dt, Math.hypot(car.u, car.v)); q.y = M.made.track.roadY?.(M.made.track.locate(q.x, q.z).s) ?? 0; return q; };
       }
     }
-    laps?.stop(); mapId = id; pickTime(); city = M.made; ({ cones, coneMesh } = city); tall = M.tall; line = M.line ?? null; if (rival?.map !== id) rival = null; takeLaps(); showAids(); sound?.place(id); mapImage = null; $('map').setAttribute('aria-label', M.name + ' map');
+    laps?.stop(); mapId = id; pickTime(); city = M.made; ({ cones, coneMesh } = city); tall = M.tall; if (rival?.map !== id) rival = null; takeLaps(); showAids(); sound?.place(id); mapImage = null; $('map').setAttribute('aria-label', M.name + ' map');
     skids.clear(); skids.tint(city.snow ? 0x37465a : 0x0a0a0c); reset(true); $('lap').hidden = !laps; showLap(true);
     if (!started && !M.warm) {                         // one unseen frame of the new map, so that Drive starts without a stutter
       M.warm = started = true; scenery(); camera.position.set(car.x - Math.sin(car.h) * 6, model.car.position.y + 2, car.z - Math.cos(car.h) * 6); camera.lookAt(car.x, model.car.position.y + 1, car.z);
@@ -115,8 +118,8 @@ async function useMap(id) {
 }
 // Each car has its own best laps and its own ghost.
 function takeLaps() {
-  const M = MAPS[mapId]; laps?.stop(); laps = null; if (!M.lapsOf) return;
-  if (!M.lapsOf[carId]) { const l = M.lapsOf[carId] = createLaps(scene, model.car, M.made.track, carId === 'e46' ? mapId : `${mapId}-${carId}`); hideFromPaint.push(l.ghost); l.guide = M.guide; }
+  const M = MAPS[mapId]; line = M.lineOf?.(carId) ?? null; for (const l of Object.values(M.lines ?? {})) l.group.visible = false; laps?.stop(); laps = null; if (!M.lapsOf) return;
+  if (!M.lapsOf[carId]) { const l = M.lapsOf[carId] = createLaps(scene, model.car, M.made.track, carId === 'e46' ? mapId : `${mapId}-${carId}`, quickest(carId, mapId)); hideFromPaint.push(l.ghost); l.guide = M.guide; }
   laps = M.lapsOf[carId]; laps.rival = rival;
 }
 // Another player's best lap on this map, driven by its ghost in that player's own car. Null brings back your own ghost.
@@ -278,8 +281,9 @@ function repair() { if (!damage.count) return; if (Math.hypot(car.u, car.v) > 1.
 // `on` is what it is made of, for the sound: 'wall', 'rail', 'tree' or 'car'.
 function bump(px, pz, nx, nz, depth, solid = true, on = 'wall') {
   car.x += nx * depth; car.z += nz * depth;
-  const s = Math.sin(car.h), c = Math.cos(car.h), rx = px - car.x, rz = pz - car.z;
-  let vx = s * car.u + c * car.v, vz = c * car.u - s * car.v;
+  // The car turns about its centre of mass, which in the two vans is not in the middle.
+  const s = Math.sin(car.h), c = Math.cos(car.h), rx = px - car.x - CAR.cg * s, rz = pz - car.z - CAR.cg * c, v = car.v + car.r * CAR.cg;
+  let vx = s * car.u + c * v, vz = c * car.u - s * v;
   const pvx = vx + car.r * rz, pvz = vz - car.r * rx, into = pvx * nx + pvz * nz;
   if (into >= 0) return;
   if (into < -0.8 && clock - lastHit > 0.15) { lastHit = clock; sound?.hit(Math.min(1, -into / 14), solid ? on : 'soft'); if (solid) { flow.crash(-into); if (into < -5) model.pop?.(); } }
@@ -288,10 +292,11 @@ function bump(px, pz, nx, nz, depth, solid = true, on = 'wall') {
     const arm = rz * dx - rx * dz, j = amount / (1 / CAR.mass + arm * arm / CAR.inertia);
     vx += j * dx / CAR.mass; vz += j * dz / CAR.mass; car.r += arm * j / CAR.inertia; return j;
   };
-  hit(nx, nz, -(into < -1.5 ? 1.25 : 1) * into);             // only a real hit bounces; a car that leans on the wall stays there
+  // Only a real hit bounces; a car that leans on the wall stays there. The harder the hit, the more the bodywork crumples and the less it throws the car back.
+  hit(nx, nz, -(into < -1.5 ? 1 + .25 / (1 + (into / 9) ** 2) : 1) * into);
   const along = -pvx * nz + pvz * nx; if (solid) sound?.scrape(Math.abs(along), on);
-  hit(-nz, nx, -Math.sign(along) * Math.min(Math.abs(along), 0.2 * -into));
-  car.u = s * vx + c * vz; car.v = c * vx - s * vz;
+  hit(-nz, nx, -Math.sign(along) * Math.min(Math.abs(along), (.2 + .15 * Math.min(1, -into / 10)) * -into));       // torn metal digs in
+  car.u = s * vx + c * vz; car.v = c * vx - s * vz - car.r * CAR.cg;
   if (Math.abs(car.r) > 3) car.r = Math.sign(car.r) * (3 + 1.6 * Math.tanh((Math.abs(car.r) - 3) / 3));   // bodywork crumples: a crash turns the car, it doesn't make it a spinning top
 }
 // Overlap between the car and an upright box: the axis with the least overlap says which way to push.
@@ -374,7 +379,7 @@ function meet() {
 // The other half of a hit, sent by the other player's device.
 function shoved([x, z, dx, dz]) {
   const s = Math.sin(car.h), c = Math.cos(car.h), rx = x - car.x, rz = z - car.z; if (Math.hypot(rx, rz) > 6) return;
-  car.u += s * dx + c * dz; car.v += c * dx - s * dz; car.r = Math.max(-4, Math.min(4, car.r + (rz * dx - rx * dz) * CAR.mass / CAR.inertia)); lastHit = clock; const push = Math.hypot(dx, dz); sound?.hit(Math.min(1, push / 7)); if (push * 1.6 > LEAST) dentAt(x, z, dx / push, dz / push, push * 1.6);
+  car.u += s * dx + c * dz; car.v += c * dx - s * dz; car.r = Math.max(-4, Math.min(4, car.r + (rz * dx - rx * dz) * CAR.mass / CAR.inertia)); lastHit = clock; const push = Math.hypot(dx, dz); sound?.hit(Math.min(1, push / 7), 'car'); if (push * 1.6 > LEAST) dentAt(x, z, dx / push, dz / push, push * 1.6);
 }
 
 // ---------- Main loop ----------
@@ -521,7 +526,7 @@ function draw(dt, input) {
   // In the air the car keeps the slope it left with and its nose sinks slowly.
   if (city.hills && air.up > .06) lift.pitch += (.05 - lift.pitch) * ease(1.1); else lift.pitch += ((rl + rr - fl - fr) / 2 / (CAR.a + CAR.b) - lift.pitch) * ease(soft); lift.roll += ((fl + rl - fr - rr) / 2 / CAR.track - lift.roll) * ease(soft);
   model.car.position.set(car.x, lift.y, car.z); model.car.rotation.set(lift.pitch, car.h, lift.roll, 'YXZ');
-  lean.roll += (car.ay * 0.0085 - lean.roll) * ease(8); lean.pitch += (-car.ax * 0.0065 - lean.pitch) * ease(8);
+  { const soft = 8 / Math.sqrt(CAR.sway); lean.roll += (car.ay * 0.0085 * CAR.sway - lean.roll) * ease(soft); lean.pitch += (-car.ax * 0.0065 * Math.sqrt(CAR.sway) - lean.pitch) * ease(soft); }   // a van on soft springs leans further and takes longer over it
   model.body.rotation.set(lean.pitch, 0, lean.roll); lift.bump *= 1 - ease(9); model.body.position.y = CARS[carId].bodyY - lift.bump;
   spin[0] += (CAR.fwd ? car.wheel : CAR.awd ? car.back : car.u / CAR.wheelR) * dt; spin[1] += (CAR.fwd ? car.back : car.wheel) * dt;
   if (model.update?.(dt)) sound?.hit(.16);
@@ -553,7 +558,7 @@ function draw(dt, input) {
   text('kmh', String(Math.round(speed * 3.6)));
   { const pct = Math.round(damage.hurt.all * 100); if (shown.hurt !== pct) { shown.hurt = pct; $('hurt').hidden = pct < 1; $('hurt-is').textContent = `Damage ${pct}%`; $('hurt').classList.toggle('bad', pct >= 50); } }
   text('gear', input.clutch ? 'N' : car.reversing ? 'R' : String(car.gear + 1));
-  const turning = Math.min(1, car.rpm / 7000).toFixed(3); if (shown.rev !== turning) { shown.rev = turning; $('rev').style.strokeDashoffset = 100 - turning * 100; $('rev').classList.toggle('hot', car.rpm > 6100); }
+  const share = car.rpm / CAR.redline, turning = Math.min(1, share * 6600 / 7000).toFixed(3); if (shown.rev !== turning) { shown.rev = turning; $('rev').style.strokeDashoffset = 100 - turning * 100; $('rev').classList.toggle('hot', share > .924); }
   if (started && dt > 0) flow.update(dt, { car, slip: car.slipAngle * DEG, scene: { world: city, size: CAR, others: together.solids(), y: lift.y }, angle: Math.abs(car.slipAngle) * DEG, speed: car.u > 0 ? speed : 0, air: !!city.hills && air.up > .06, ground: air.up < .06 && (city.dry ? off < .5 : !city.snow || deep < .5) });
   if (started) drawMap();
   city.update?.(dt, car.x, car.z); if (line) {
