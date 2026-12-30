@@ -97,7 +97,7 @@ export async function buildRiga(group, { groundMaterial, pavementMaterial }) {
     if (top) { p.forEach((a, i) => { const j = (i + 1) % p.length, b = p[j], c = top[j], d = top[i]; T.solid.quad([a[0], h, a[1]], [b[0], h, b[1]], [c[0], y, c[1]], [d[0], y, d[1]], rc); }); cap(T.solid, top, [], y, rc.map(v => v * .8)); }
     else cap(T.solid, p, [], h, rgb(0x4a4b4d));
     for (let k = 0; k < (big ? 5 : 2); k++) { const c = p[Math.floor(R() * p.length)], m = [(o.box[0] + o.box[1]) / 2, (o.box[2] + o.box[3]) / 2], x = c[0] + (m[0] - c[0]) * range(.45, .8), z = c[1] + (m[1] - c[1]) * range(.45, .8); if (inHouse(x, z) === o) big && style === STYLE.modern ? T.solid.box(x - 1.6, x + 1.6, h, h + 1.7, z - 1.2, z + 1.2, rgb(0x6d7072)) : T.solid.box(x - .4, x + .4, h, y + 1.3, z - .3, z + .3, rgb(0x6e4030)); }
-    if (o === origo && best) plate(words('ORIGO', 13, 3, '#f3f1ec', '#c8202c', '800'), 13, 3, (best.a[0] + best.b[0]) / 2 + best.nx * .3, h - 3.4, (best.a[1] + best.b[1]) / 2 + best.nz * .3, Math.atan2(best.nx, best.nz));
+    if (o === origo && best) plate(words('ORIGO', 20, 4.6, '#b5121f', '#ffffff', '800'), 20, 4.6, (best.a[0] + best.b[0]) / 2 + best.nx * .3, h - 3.9, (best.a[1] + best.b[1]) / 2 + best.nz * .3, Math.atan2(best.nx, best.nz));
   }
   // Houses further away, plain boxes with windows.
   for (const [x, z, w, l, a, h] of FAR) {
