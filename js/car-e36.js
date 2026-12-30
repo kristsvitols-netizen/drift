@@ -2,6 +2,7 @@
 // lamps, grille and panel gaps drawn on it by the paint shader. Forward is +z, left is +x, ground is y = 0.
 import * as THREE from 'three';
 import { battered } from './damage.js';
+import { finish } from './finish.js';
 import { merge, above } from './car.js';
 import { sticker, logoLine, logoStack } from './brand.js';
 
@@ -111,22 +112,23 @@ function shellMaterial(color, glow, part) {
       float glassM = 0., trimM = 0., gap = 0., head = 0., tail = 0., mesh = 0., mesh2 = 0., ink = 0., chromeM = 0., bars = 0., amberM = 0., amber2 = 0., clearM = 0., lampLine = 0., lampD = 1., eyesD = 1., fogD = 1., fog = 0.; ${DETAIL}
       if (PART == 1 ? glassM < .5 : glassM > .5) discard;
       float lens = max(max(head, tail), max(amber2, fog)); trimM *= 1. - max(glassM, max(lens, chromeM)); gap *= 1. - lens; if (PART > 0) { trimM = gap = ink = head = tail = bars = chromeM = amber2 = fog = lens = mesh2 = 0.; }
-      vec2 lp = vec2(ax, y - .638); float r1 = length(lp - vec2(.420, 0.)), r2 = length(lp - vec2(.583, 0.)), ring = max(line(r1 - .043, .003), line(r2 - .043, .003)), bowl = max(aa(r1 - .043), aa(r2 - .043)), core = head * (exp(-r1 * r1 * 1500.) + exp(-r2 * r2 * 1500.));
+      vec2 lp = sink(.022) - vec2(0., .638), deep = sink(.055) - vec2(0., .638), P1 = vec2(.420, 0.), P2 = vec2(.583, 0.); float r1 = length(lp - P1), r2 = length(lp - P2), e1 = length(deep - P1), e2 = length(deep - P2), cups = max(aa(r1 - .043) * cup(deep - P1, .043), aa(r2 - .043) * cup(deep - P2, .043)), ring = max(line(r1 - .043, .003), line(r2 - .043, .003)), bowl = max(aa(r1 - .043), aa(r2 - .043)), core = head * (exp(-e1 * e1 * 5200.) + exp(-e2 * e2 * 5200.) + .22 * (line(r1 - .034, .0025) + line(r2 - .034, .0025)));
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.011, .012, .013) + .02 * mesh2 * step(.4, fract(vP.x * 40.)) * step(.4, fract(vP.y * 40.)), trimM); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.09), bars);
       if (PART == 1) diffuseColor.rgb = vec3(.004, .006, .008);
-      diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.035, .038, .042), vec3(.45, .47, .5), max(bowl * .55, ring)), head); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.55), fog); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.82), chromeM);
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.72, .20, .015) * (.75 + .25 * step(.5, fract(y * 90.))), amber2);
-      diffuseColor.rgb = mix(diffuseColor.rgb, mix(mix(vec3(.36, .004, .006), vec3(.62, .17, .012), amberM), vec3(.52), clearM), tail); diffuseColor.rgb *= 1. - .8 * lampLine;
+      vec2 tq = sink(.012), tb = sink(.045); float bulb = exp(-pow(length((tb - vec2(.66, .695)) * vec2(1., 1.25)) / .040, 2.)), tailIn = .42 + .50 * ribs(tq.y, 130.) + .55 * prisms(tq, 60.) * step(y, .752);
+      diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.035, .038, .042), vec3(.45, .47, .5), max(cups * 1.5, ring * 1.6)), head); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.62) * cup(sink(.03) - vec2(.655, .31), .048) * (.45 + .65 * ribs(ax, 90.)), fog); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.82), chromeM);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.72, .20, .015) * (.45 + .85 * prisms(sink(.012), 70.)), amber2);
+      diffuseColor.rgb = mix(diffuseColor.rgb, mix(mix(vec3(.40, .004, .006), vec3(.66, .17, .012), amberM), vec3(.62), clearM) * tailIn, tail); diffuseColor.rgb *= 1. - .8 * lampLine;
       diffuseColor.rgb *= 1. - .92 * gap; float shine = chromeM;`)
       .replace('#include <opaque_fragment>', `
       if (PART == 0) outgoingLight *= (1. - .88 * gap) * (1. - .6 * ink * (1. - lens));
       if (PART == 1) { float nv = abs(dot(normalize(vNormal), normalize(vViewPosition))), front = smoothstep(-.32, -.28, vI.y); diffuseColor.a = mix(.95, mix(.82, .45, front), smoothstep(.0, .55, nv)); outgoingLight /= diffuseColor.a; }
       #include <opaque_fragment>`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(mix(mix(roughnessFactor, .62, trimM), .12, lens), .12, shine);')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(mix(mix(roughnessFactor, .62, trimM), .05, lens), .12, shine);')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor = mix(metalnessFactor * (1. - max(trimM, lens)), 1., shine);')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      totalEmissiveRadiance += vec3(9., 7.6, 5.6) * core * .9 + vec3(.5, .42, .3) * head * bowl + vec3(2.2, 1.9, 1.4) * fog * exp(-fogD * fogD * 900.);
-      totalEmissiveRadiance += tail * (1. - max(amberM, clearM)) * vec3(1., .012, .01) * (.16 + .5 * exp(-pow(length(vec2(ax - .66, (y - .695) * 1.3)) / .05, 2.)) + brakeGlow * 1.9) + max(amberM, amber2) * vec3(.10, .025, .0);`)
+      totalEmissiveRadiance += vec3(9., 7.6, 5.6) * core * .9 * (.55 + .45 * night) + vec3(.5, .42, .3) * head * cups * (.5 + .8 * night) + vec3(2.2, 1.9, 1.4) * fog * exp(-fogD * fogD * 1800.) * (.35 + .65 * night);
+      totalEmissiveRadiance += tail * (1. - max(amberM, clearM)) * vec3(1., .012, .01) * tailIn * (.05 + .20 * night + bulb * (.5 + 1.3 * night) + brakeGlow * (.9 + 4.5 * bulb)) + max(amberM, amber2) * vec3(.10, .025, .0);`)
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
       #if PART != 2
       material.clearcoat *= (1. - .96 * trimM) * (1. - gap);
@@ -137,7 +139,7 @@ function shellMaterial(color, glow, part) {
 
 export function buildE36() {
   const car = new THREE.Group(), body = new THREE.Group(), glow = { value: 0 }, COLOR = 0x0b6a3a; car.add(body); car.userData.lamps = [.5, .64, 2.0];
-  const std = o => new THREE.MeshStandardMaterial(o), paint = new THREE.MeshPhysicalMaterial({ color: COLOR, envMapIntensity: 2.0, metalness: .25, roughness: .33, clearcoat: 1, clearcoatRoughness: .03 });
+  const std = o => new THREE.MeshStandardMaterial(o), paint = new THREE.MeshPhysicalMaterial({ color: COLOR, envMapIntensity: 2.0, metalness: .25, roughness: .33, clearcoat: 1, clearcoatRoughness: .03, userData: { flake: .9 } });
   const trim = std({ color: 0x0d0e10, roughness: .6 }), well = std({ color: 0x050506, roughness: 1, side: THREE.DoubleSide }), chrome = std({ color: 0xdfe2e6, metalness: 1, roughness: .12, side: THREE.DoubleSide }), steel = std({ color: 0x8b8f96, metalness: 1, roughness: .32, side: THREE.DoubleSide });
   const add = (geo, mat, x = 0, y = 0, z = 0, parent = body) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; parent.add(m); return m; }, box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
   const skin = shell(), hull = add(skin, shellMaterial(COLOR, glow, 'paint')), lining = add(skin, shellMaterial(COLOR, glow, 'lining')), glass = add(above(skin, .85), shellMaterial(COLOR, glow, 'glass')); hull.material.shadowSide = THREE.DoubleSide; lining.castShadow = glass.castShadow = false; lining.userData.inner = glass.userData.inner = true; glass.renderOrder = 2;
@@ -159,7 +161,7 @@ export function buildE36() {
   const plate = std({ map: pic(512, 112, (g) => { g.fillStyle = '#f4f4ef'; g.fillRect(0, 0, 512, 112); g.fillStyle = '#1a4fa8'; g.fillRect(0, 0, 44, 112); g.strokeStyle = '#111'; g.lineWidth = 5; g.strokeRect(3, 3, 506, 106); g.fillStyle = '#111'; g.font = '700 88px "Arial Narrow", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('DRIFT 36', 280, 60); }), roughness: .45 });
   add(new THREE.PlaneGeometry(.52, .112), plate, 0, .475, frontZ(0, .475) + .008); add(new THREE.PlaneGeometry(.52, .112), plate, 0, .715, backZ(0, .715) - .012).rotation.y = Math.PI; add(box(.60, .024, .03), paint, 0, .800, backZ(0, .80) - .010);
   for (const x of [.32, -.24]) add(box(.56, .009, .014), trim, x, .992, .845).rotation.set(.5, .05, .03);
-  add(box(.98, .022, .13), paint, 0, ROOF_Y, ROOF_Z).rotation.x = -.12; add(box(.30, .012, .012), std({ color: 0x7a0a0c, emissive: 0xff1408, emissiveIntensity: .6 }), 0, ROOF_Y - .004, ROOF_Z - .066); { const w = add(box(.36, .009, .014), trim, .12, .985, backZ(0, .985) - .012); w.rotation.z = .06; }
+  add(box(.98, .022, .13), paint, 0, ROOF_Y, ROOF_Z).rotation.x = -.12; add(box(.30, .012, .012), std({ color: 0x7a0a0c, emissive: 0xff1408, emissiveIntensity: .6, userData: { brake: true } }), 0, ROOF_Y - .004, ROOF_Z - .066); { const w = add(box(.36, .009, .014), trim, .12, .985, backZ(0, .985) - .012); w.rotation.z = .06; }
 
   // Seats, dashboard and driver. The dash is also what the driver's view shows, so it has real gauges.
   const helmPlace = new THREE.Group(), helm = new THREE.Group(); body.add(helmPlace); helmPlace.position.set(.36, .895, .43); helmPlace.rotation.x = .42; helmPlace.add(helm);
@@ -201,5 +203,5 @@ export function buildE36() {
     wheels.push({ pivot, spin });
   }
   merge(body, hull, lining, glass, helmPlace, ...body.children.filter(m => m.renderOrder > 2)); merge(helm); wheels.forEach(w => { merge(w.spin); merge(w.pivot, w.spin); });
-  return { car, body, wheels, glow, pipes, helm, eye: [.36, 1.165, .02] };
+  return finish({ car, body, wheels, glow, pipes, helm, eye: [.36, 1.165, .02] }, { id: 'e36', axles: AXLES, flake: .9, bare: 'max(trimM, max(lens, chromeM))', disc: .155, wipe: { at: .85, stretch: 1.25, x: [.44, -.14], reach: .52, from: .18 } });
 }

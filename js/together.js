@@ -1,5 +1,6 @@
 // Playing together, up to four players. Each device drives its own car and tells the others where it is, about 20 times a second.
 // Everything that arrives is checked first: the other side could send anything.
+import { SOIL } from './finish.js';
 import { createDamage } from './damage.js';
 import { TIMES } from './sky.js';
 
@@ -118,7 +119,7 @@ export function createTogether(game) {
       if (!P || Math.hypot(P.x - to.x, P.z - to.z) > 12) o.pose = { ...to };
       else { const e = 1 - Math.exp(-14 * dt); P.x += g.vx * dt * (old ? 0 : 1); P.z += g.vz * dt * (old ? 0 : 1); P.h += g.r * dt * (old ? 0 : 1); for (const n of ['x', 'y', 'z', 'pitch', 'roll', 'steer', 'u', 'vx', 'vz', 'r', 'slip']) P[n] += (to[n] - P[n]) * e; P.h += wrapped(to.h - P.h) * e; }
       o.solid = !old; const m = o.model; if (o.g.dents) m.damage.follow(...o.g.dents); const p = o.pose, spec = game.cars[o.kind]; m.car.position.set(p.x, p.y, p.z); m.car.rotation.set(p.pitch, p.h, 0, 'YXZ'); m.body.rotation.z = p.roll; o.wheel += p.u / spec.wheel * dt;
-      m.wheels.forEach((w, i) => { w.spin.rotation.x = o.wheel; if (i < 2) w.pivot.rotation.y = p.steer; }); m.helm.rotation.z = -p.steer * 3.2; m.glow.value += ((o.g.brake ? 1 : 0) - m.glow.value) * Math.min(1, dt * 25);
+      m.wheels.forEach((w, i) => { w.spin.rotation.x = o.wheel; if (i < 2) w.pivot.rotation.y = p.steer; }); m.helm.rotation.z = -p.steer * 3.2; m.glow.value += ((o.g.brake ? 1 : 0) - m.glow.value) * Math.min(1, dt * 25); m.finish.update(dt, { brake: o.g.brake ? 1 : 0, speed: Math.abs(p.u), soil: .004 * Math.min(1, Math.abs(p.u) / 18), tint: SOIL.road });
       if (env) for (const q of m.shiny) if (q.envMap !== env) { q.envMap = env; q.needsUpdate = true; }
       o.puff += old ? 0 : Math.min(60, Math.max(0, p.slip - 2.2) * 9) * dt; while (o.puff > 1) { o.puff--; const l = (Math.random() < .5 ? .72 : -.72), s = Math.sin(p.h), c = Math.cos(p.h); smoke(p.x + l * c - 1.5 * s, p.y + .16, p.z - l * s - 1.5 * c, p.vx * .35, p.vz * .35, Math.min(.4, .1 + p.slip * .025)); }
     }

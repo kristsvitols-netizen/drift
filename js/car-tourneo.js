@@ -2,6 +2,7 @@
 // cross-sections, with glass, lamps, grille and panel gaps drawn on it by the paint shader. Forward is +z, left is +x, ground is y = 0.
 import * as THREE from 'three';
 import { battered } from './damage.js';
+import { finish } from './finish.js';
 import { merge, above } from './car.js';
 import { sticker, logoLine, logoStack, COPPER, CREAM } from './brand.js';
 
@@ -105,19 +106,19 @@ function shellMaterial(color, glow, part, hole, gate = 0) {
       trimM *= 1. - max(glassM, max(head, tail)); gap *= 1. - max(head, tail); if (PART > 0) { trimM = gap = ink = head = tail = bars = chromeM = 0.; }
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.011, .012, .013), trimM); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.10, .105, .11), bars);
       if (PART == 1) diffuseColor.rgb = vec3(.004, .006, .008);
-      float drl = head * line(eyesD + .016, .007), beamM = head * exp(-pow(length(vec2((ax - .70) * .8, y - .85)) / .038, 2.));
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.10, .11, .12), head); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.8), chromeM * (1. - head));
-      float clearT = tail * step(1.10, y) * step(y, 1.20) * step(lampD, -.012); diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.30, .004, .006), vec3(.55), clearT), tail);
+      float drl = head * line(eyesD + .016, .007), beamM = 0.; vec2 hq = sink(.020), hd = sink(.060); float hl = length(hq - vec2(.690, .852)), h2 = length(hq - vec2(.790, .852)), lampIn = max(aa(hl - .040) * cup(hd - vec2(.690, .852), .040), .75 * aa(h2 - .034) * cup(hd - vec2(.790, .852), .034)); beamM = head * (exp(-pow(length(hd - vec2(.690, .852)) / .017, 2.)) + .10 * line(hl - .036, .002));
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.035, .038, .042) + .85 * lampIn + .6 * max(line(hl - .041, .0022), line(h2 - .035, .0022)), head); vec2 tq = sink(.014); float tailIn = .45 + .45 * ribs(tq.y, 85.) + .45 * prisms(tq, 48.); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.8), chromeM * (1. - head));
+      float clearT = tail * step(1.10, y) * step(y, 1.20) * step(lampD, -.012); diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.36, .004, .006), vec3(.62), clearT) * tailIn, tail);
       diffuseColor.rgb *= 1. - .9 * gap; float shine = max(chromeM * (1. - head), bars * .7);`)
       .replace('#include <opaque_fragment>', `
       if (PART == 0) outgoingLight *= (1. - .85 * gap) * (1. - .6 * ink * (1. - max(head, tail)));
       if (PART == 1) { float nv = abs(dot(normalize(vNormal), normalize(vViewPosition))); float front = smoothstep(.35, .5, vP.z); diffuseColor.a = mix(.96, mix(.9, .6, front), smoothstep(.0, .55, nv)); outgoingLight /= diffuseColor.a; }
       #include <opaque_fragment>`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(mix(mix(roughnessFactor, .62, trimM), .12, max(head, tail)), .16, shine);')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(mix(mix(roughnessFactor, .62, trimM), .05, max(head, tail)), .16, shine);')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor = mix(metalnessFactor * (1. - trimM), 1., shine);')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      totalEmissiveRadiance += vec3(5., 4.9, 4.7) * drl + vec3(10., 9.4, 8.6) * beamM;
-      { float ring = tail * line(lampD + .022, .010); totalEmissiveRadiance += (1. - clearT) * vec3(1., .012, .01) * (tail * (.06 + brakeGlow * .9) + ring * (1.1 + 2.8 * brakeGlow)); }`)
+      totalEmissiveRadiance += vec3(5., 4.9, 4.7) * drl * (.75 - .25 * night) + vec3(10., 9.4, 8.6) * beamM * (.6 + .4 * night);
+      { float ring = tail * line(lampD + .022, .010); totalEmissiveRadiance += (1. - clearT) * vec3(1., .012, .01) * (tail * tailIn * (.03 + .12 * night + brakeGlow * 2.0) + ring * (.8 + .6 * night + 3.4 * brakeGlow)); }`)
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
       #if PART != 2
       material.clearcoat *= (1. - .96 * trimM) * (1. - gap);
@@ -128,7 +129,7 @@ function shellMaterial(color, glow, part, hole, gate = 0) {
 
 export function buildTourneo() {
   const car = new THREE.Group(), body = new THREE.Group(), glow = { value: 0 }, hole = { value: 0 }, COLOR = 0x050608; car.add(body); car.userData.lamps = [.7, .85, 2.16];
-  const std = o => new THREE.MeshStandardMaterial(o), paint = new THREE.MeshPhysicalMaterial({ color: COLOR, envMapIntensity: 2.2, metalness: .35, roughness: .3, clearcoat: 1, clearcoatRoughness: .03 });
+  const std = o => new THREE.MeshStandardMaterial(o), paint = new THREE.MeshPhysicalMaterial({ color: COLOR, envMapIntensity: 2.2, metalness: .35, roughness: .3, clearcoat: 1, clearcoatRoughness: .03, userData: { flake: .8 } });
   const trim = std({ color: 0x0d0e10, roughness: .6 }), well = std({ color: 0x050506, roughness: 1, side: THREE.DoubleSide }), chrome = std({ color: 0xdfe2e6, metalness: 1, roughness: .12, side: THREE.DoubleSide }), silver = std({ color: 0xaeb2b8, metalness: .9, roughness: .35 }), steel = std({ color: 0x8b8f96, metalness: 1, roughness: .32, side: THREE.DoubleSide });
   const add = (geo, mat, x = 0, y = 0, z = 0, parent = body) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; parent.add(m); return m; }, box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
   const skin = shell(), hull = add(skin, shellMaterial(COLOR, glow, 'paint', hole)), lining = add(skin, shellMaterial(COLOR, glow, 'lining', hole)), glass = add(above(skin, .9), shellMaterial(COLOR, glow, 'glass', hole)); hull.material.shadowSide = THREE.DoubleSide; lining.castShadow = glass.castShadow = false; lining.userData.inner = glass.userData.inner = true; glass.renderOrder = 2;
@@ -151,7 +152,7 @@ export function buildTourneo() {
   const plate = std({ map: pic(512, 112, (g) => { g.fillStyle = '#f4f4ef'; g.fillRect(0, 0, 512, 112); g.fillStyle = '#1a4fa8'; g.fillRect(0, 0, 44, 112); g.strokeStyle = '#111'; g.lineWidth = 5; g.strokeRect(3, 3, 506, 106); g.fillStyle = '#111'; g.font = '700 88px "Arial Narrow", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('RB 2025', 280, 60); }), roughness: .45 });
   add(new THREE.PlaneGeometry(.52, .112), plate, 0, .475, frontZ(0, .475) + .008); door(new THREE.PlaneGeometry(.52, .112), plate, 0, .74, backZ(0, .74) - .01).rotation.y = Math.PI; door(box(.62, .028, .035), paint, 0, .835, backZ(0, .83) - .01);
   for (const x of [.34, -.3]) add(box(.62, .01, .016), trim, x, 1.175, 1.17).rotation.set(.55, .05, .03);
-  add(box(1.3, .035, .17), paint, 0, 1.775, backZ(0, 1.76) + .02).rotation.x = -.04; add(box(.34, .014, .012), std({ color: 0x7a0a0c, emissive: 0xff1408, emissiveIntensity: .6 }), 0, 1.757, backZ(0, 1.76) - .066); door(box(.4, .01, .014), trim, .12, 1.2, backZ(0, 1.2) - .012).rotation.z = .06;
+  add(box(1.3, .035, .17), paint, 0, 1.775, backZ(0, 1.76) + .02).rotation.x = -.04; add(box(.34, .014, .012), std({ color: 0x7a0a0c, emissive: 0xff1408, emissiveIntensity: .6, userData: { brake: true } }), 0, 1.757, backZ(0, 1.76) - .066); door(box(.4, .01, .014), trim, .12, 1.2, backZ(0, 1.2) - .012).rotation.z = .06;
   for (const x of [-1, 1]) add(box(.13, .03, .008), std({ color: 0x8c0c10, emissive: 0x500000, emissiveIntensity: .4 }), x * .7, .46, backZ(.7, .46) - .004);
   // Seats, dashboard and driver behind the glass.
   let helm;
@@ -195,5 +196,5 @@ export function buildTourneo() {
     for (let t = Math.min(dt, .1); t > 1e-6; t -= .008) { const h = Math.min(.008, t); speed += (left ? (1.45 - angle) * 90 - speed * 7 : -13 * Math.cos(angle * .8) - speed * .6) * h; angle += speed * h; if (angle <= 0) { angle = 0; shut = !left && speed < -1; speed = 0; break; } }
     hole.value = angle > 0 ? 1 : 0; gate.rotation.x = angle; for (const m of panels) m.visible = angle > 0; return shut;
   }
-  return { car, body, wheels, glow, pipes, pop, update, helm, eye: [.38, 1.4, .1] };
+  return finish({ car, body, wheels, glow, pipes, pop, update, helm, eye: [.38, 1.4, .1] }, { id: 'tourneo', axles: AXLES, flake: .8, bare: 'max(max(trimM, chromeM), max(head, tail))', disc: .155, wipe: { at: 1.18, stretch: 1.25, x: [.46, -.16], reach: .56, from: .30 } });
 }
