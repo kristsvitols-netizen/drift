@@ -2,6 +2,7 @@
 // They live in the database of the page on claude.ai. Anywhere else the game keeps only this device's own records.
 // Everything that arrives is checked first: the other side could have stored anything.
 import INFO from './maps-info.js';
+import { quickest } from './pace.js';
 
 const KINDS = ['laps', 'run', 'laps3', 'laps5', 'laps10'], LONGEST = 600, SKIP = 2;      // a ghost is stored ten times a second, half of what the lap clock keeps
 const round = v => Math.round(v * 1000) / 1000, better = (kind, a, b) => b === undefined || (kind === 'laps' ? a < b : a > b);
@@ -30,14 +31,14 @@ export function createShared(game) {
   const others = new Map(), mine = {}, stored = {};      // by player; my best here and elsewhere; what the database has of mine
   const local = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
   const lapKey = (map, car) => 'drift-best-' + (car === 'e46' ? map : `${map}-${car}`), keyOf = { run: 'drift-run-', laps3: 'drift-laps3-', laps5: 'drift-laps5-', laps10: 'drift-laps10-' };
-  const fits = (kind, map, v) => Number.isFinite(v) && (kind === 'laps' ? !!INFO[map] && v > Math.max(20, INFO[map].ideal * .5) && v <= LONGEST : v > 0 && v < 1e8);
+  const fits = (kind, map, car, v) => Number.isFinite(v) && (kind === 'laps' ? !!INFO[map] && v > quickest(car, map) && v <= LONGEST : v > 0 && v < 1e8);
   // Only what belongs to a known map and car, and could be true.
   function clean(o) {
-    const out = {}; for (const kind of KINDS) for (const map of Object.keys(game.maps)) for (const car of Object.keys(game.cars)) { const k = `${map}_${car}`, q = o?.[kind], v = q && typeof q === 'object' && Object.hasOwn(q, k) ? q[k] : null; if (fits(kind, map, v)) (out[kind] ??= {})[k] = v; }
+    const out = {}; for (const kind of KINDS) for (const map of Object.keys(game.maps)) for (const car of Object.keys(game.cars)) { const k = `${map}_${car}`, q = o?.[kind], v = q && typeof q === 'object' && Object.hasOwn(q, k) ? q[k] : null; if (fits(kind, map, car, v)) (out[kind] ??= {})[k] = v; }
     return out;
   }
   const keep = (into, from) => { for (const kind in from) for (const k in from[kind]) if (better(kind, from[kind][k], into[kind]?.[k])) (into[kind] ??= {})[k] = from[kind][k]; };
-  function look(kind, map, car) { const v = kind === 'laps' ? local(lapKey(map, car))?.time : local(keyOf[kind] + (car === 'e46' ? map : `${map}-${car}`)); if (fits(kind, map, v)) keep(mine, { [kind]: { [`${map}_${car}`]: kind === 'laps' ? round(v) : Math.round(v) } }); }
+  function look(kind, map, car) { const v = kind === 'laps' ? local(lapKey(map, car))?.time : local(keyOf[kind] + (car === 'e46' ? map : `${map}-${car}`)); if (fits(kind, map, car, v)) keep(mine, { [kind]: { [`${map}_${car}`]: kind === 'laps' ? round(v) : Math.round(v) } }); }
   for (const kind of KINDS) for (const map of Object.keys(game.maps)) for (const car of Object.keys(game.cars)) look(kind, map, car);
 
   // ---------- Saving ----------
@@ -88,7 +89,7 @@ export function createShared(game) {
     // The ghost of somebody's best lap, or null.
     async ghost(id, map, car) {
       if (!db || !others.has(id)) return null; let d = null; try { const s = await soon(db.doc(`records/${id}/ghosts/${map}_${car}`).get(), 15000); d = s?.exists ? s.data() : null; } catch (e) { console.warn(e); }
-      if (!d || !fits('laps', map, d.time)) return null; const path = unpack(d.path, d.time); return path && { id, map, car, name: nameOf(id), time: d.time, path };
+      if (!d || !fits('laps', map, car, d.time)) return null; const path = unpack(d.path, d.time); return path && { id, map, car, name: nameOf(id), time: d.time, path };
     },
   };
 }

@@ -1,4 +1,5 @@
 // How a session goes: choose a car, a map and a mode, drive, see how it went, go again. Also counts the points for sliding.
+import { pace } from './pace.js';
 import INFO from './maps-info.js';
 import { NEWS } from './news.js';
 import { createSpots } from './city-spots.js';
@@ -30,9 +31,9 @@ export function createFlow(game) {
   const F = {
     clock: game.clock, laps: () => rounds,
     // Bronze, silver and gold: lap times to beat, and points to reach. The front-wheel-drive van is slower and slides less.
-    targets: id => [1.42, 1.22, 1.09].map(k => Math.ceil(INFO[id].ideal * k * ({ tourneo: 1.07, t2: 1.06, rx: .86 }[game.carId] ?? 1) * 2) / 2),
+    targets: id => [1.42, 1.22, 1.09].map(k => Math.ceil(INFO[id].ideal * k * pace(game.carId, id) * 2) / 2),
     get rounds() { return rounds; },
-    prizes: (id, m) => { if (m === 'driftlaps') return F.prizes(id).map(p => Math.round(p * rounds * INFO[id].ideal * 1.35 / RUN / 500) * 500); if (id === 'derby') return [3500, 8000, 14000]; const slick = id === 'forest' || id === 'lake'; return game.carId !== 'tourneo' ? slick ? [8000, 25000, 60000] : [5000, 15000, 35000] : slick ? [2500, 7000, 15000] : [1500, 4000, 9000]; },
+    prizes: (id, m) => { if (m === 'driftlaps') return F.prizes(id).map(p => Math.round(p * rounds * INFO[id].ideal * 1.35 / RUN / 500) * 500); if (id === 'derby') return [3500, 8000, 14000]; const slick = id === 'forest' || id === 'lake'; return !['tourneo', 't2'].includes(game.carId) ? slick ? [8000, 25000, 60000] : [5000, 15000, 35000] : slick ? [2500, 7000, 15000] : [1500, 4000, 9000]; },
   };
   const medalFor = (id, m, v) => v === null ? 0 : m === 'laps' ? F.targets(id).filter(t => v <= t).length : F.prizes(id, m).filter(p => v >= p).length;
 
@@ -50,7 +51,7 @@ export function createFlow(game) {
   // The places in the city, each with a record for each car.
   const starred = n => '★'.repeat(n) + '☆'.repeat(3 - n), inCity = () => game.mapId === 'city';
   const spots = createSpots({
-    ease: () => game.carId === 'e46' ? 1 : .45,          // the front-wheel-drive van slides less
+    ease: () => ({ e46: 1, tourneo: .3, t2: .3 })[game.carId] ?? .45,          // the vans slide less
     read: () => store('drift-spots' + (game.carId === 'e46' ? '' : `-${game.carId}`)), write: v => store('drift-spots' + (game.carId === 'e46' ? '' : `-${game.carId}`), v),
     tell(s, best, v, n) { $('spot').hidden = !s; if (!s) return; put('spot-name', s.name); put('spot-stars', starred(n)); const next = s.stars[n]; put('spot-now', v > 0 ? s.say(v) : s.task); put('spot-next', `${best === undefined ? '' : `Record ${s.say(best)}. `}${next === undefined ? '' : `${'★'.repeat(n + 1)} at ${s.say(next)}`}`); },
     done(s, v, n, record) { game.note(`${s.name}: ${s.say(v)}${n ? ` ${'★'.repeat(n)}` : ''}${record ? '. New record' : ''}`, 3500); if (record) game.sound()?.lap(n === 3); },

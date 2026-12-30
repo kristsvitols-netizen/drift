@@ -1,6 +1,7 @@
 // What changed, newest first. Add an entry with every update: the start screen shows the first one's date,
 // and lights up for players who have not seen it yet.
 export const NEWS = [
+  { id: 23, date: '30 December 2026', items: ['The red VW T2 bus drives like the real one: 70 horsepower, four gears, 0 to 100 km/h in 22 seconds, soft springs and the engine in the tail', 'The Ford Tourneo Connect too: 114 horsepower, front-wheel drive, 0 to 100 km/h in 12 seconds. Both have their own driving line and medal times, and their older, faster laps no longer count', 'Crashes: a hard hit stops the car instead of throwing it back, and sounds louder than the engine. Scraping along a wall can be heard', 'Air drag slows every car at high speed'] },
   { id: 22, date: '30 December 2026', items: ['The driving line is blue instead of green where you can stay on the gas. Yellow still means ease off, and red brake'] },
   { id: 21, date: '30 December 2026', items: ['New start screen: a slanted bar with arrows for the car, game type and laps, the maps in a roll, and the rest of the picture is the car', 'Lap runs can be 3, 5 or 10 laps'] },
   { id: 20, date: '30 December 2026', items: ['New map: Derby arena. Smash stacks of Rocket Bean cardboard boxes and ram three other cars. Boxes burst into flaps and coffee beans, stacks topple, and new ones drop in when few are left', 'New there: Smash run. 90 seconds for points, with a multiplier for keeping a streak going, and its own records'] },

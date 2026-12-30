@@ -19,9 +19,18 @@ export const SKILL = {
   lake: () => ({ grip: () => 3, brake: () => 2.7, launch: 3, power: 60 }),
   forest: track => { const ice = s => track.onIce(...track.pathAt(s)); return { grip: s => 5.6 - 2 * ice(s), brake: s => 5 - 1.8 * ice(s), launch: 3.8, power: 72 }; },
 };
+// The two vans corner, brake and pull less than the cars those numbers are for. Shares of `grip` and `brake`; `launch` and `power` as above, per kilogram; `air` and `roll` hold the van back.
+export const VANS = {
+  tourneo: { grip: .91, brake: 1, launch: 3.8, power: 50, air: .45 / 1542, roll: .11 },
+  t2: { grip: .72, brake: .95, launch: 3.6, power: 31.5, air: .72 / 1454, roll: .14 },
+};
+export function skillOf(name, track, car) {
+  const S = SKILL[name](track), V = VANS[car]; if (!V) return S;
+  return { ...S, grip: s => S.grip(s) * V.grip, brake: s => S.brake(s) * V.brake, launch: Math.min(V.launch, S.launch), power: V.power, air: V.air, roll: V.roll };
+}
 const roads = new Map();                               // the road worked out once for each track
 // `room` is how far the line may go from the middle.
-export function planLine(track, knots, { grip, brake, power = 95, launch = 6, room = track.HALF - 1.5 }) {
+export function planLine(track, knots, { grip, brake, power = 95, launch = 6, air = 0, roll = 0, room = track.HALF - 1.5 }) {
   // `knots` are distances from the middle of the road at even steps, found by tools/find-line.mjs; the line is a smooth curve through them.
   const M = knots.length, w = i => ((i % M) + M) % M, N = Math.round(track.LEN / 2), n = i => ((i % N) + N) % N;
   const at = Array.from({ length: N }, (_, j) => { const f = j / N * M, i = Math.floor(f), t = f - i, [a, b, c, d] = [-1, 0, 1, 2].map(k => knots[w(i + k)]); return clamp(((1 - t) ** 3 * a + (3 * t ** 3 - 6 * t * t + 4) * b + (-3 * t ** 3 + 3 * t * t + 3 * t + 1) * c + t ** 3 * d) / 6, -room, room); })
@@ -31,7 +40,7 @@ export function planLine(track, knots, { grip, brake, power = 95, launch = 6, ro
   // Corner speed first, then what the engine can reach, then what the brakes can still get rid of.
   const s = i => i / N * track.LEN, v = turn.map((k, i) => Math.min(60, Math.sqrt(grip(s(i)) / Math.max(k, 1e-4)))), top = [...v];
   const spare = i => Math.sqrt(Math.max(.05, 1 - (v[i] ** 2 / top[i] ** 2) ** 2));        // grip used for cornering can't be used for braking or gas
-  for (let j = 0; j < 2 * N; j++) { const i = n(j), k = n(j + 1); v[k] = Math.min(v[k], Math.sqrt(v[i] ** 2 + 2 * gap[i] * Math.min(launch, grip(s(i)) * .8, power / v[i]) * spare(i))); }
+  for (let j = 0; j < 2 * N; j++) { const i = n(j), k = n(j + 1); v[k] = Math.min(v[k], Math.sqrt(v[i] ** 2 + 2 * gap[i] * Math.min(launch, grip(s(i)) * .8, power / v[i] - air * v[i] ** 2 - roll) * spare(i))); }
   for (let j = 2 * N; j > 0; j--) { const i = n(j), k = n(j - 1); v[k] = Math.min(v[k], Math.sqrt(v[i] ** 2 + 2 * gap[k] * brake(s(k)) * spare(i))); }
   // Braking points: where a real slowing down begins.
   const marks = []; for (let i = 0; i < N; i++) if (v[n(i + 1)] < v[i] - .05 && v[i] >= v[n(i - 1)] - .05) { let k = i; while (v[n(k + 1)] < v[n(k)] && k < i + N) k++; if (v[i] - v[n(k)] > 3) marks.push({ i, s: s(i), from: v[i], to: v[n(k)] }); }
@@ -41,8 +50,8 @@ export function planLine(track, knots, { grip, brake, power = 95, launch = 6, ro
 // A band on the road that shows the line. Its colour compares your speed with the best speed at each place:
 // blue means gas, yellow ease off, red brake. So the red always begins where you have to start braking.
 const SEE = 125;
-export function createRacingLine(track, knots, name, groundY) {
-  const plan = planLine(track, knots, SKILL[name](track)), { points, speed, marks } = plan, N = points.length, group = new THREE.Group();
+export function createRacingLine(track, knots, name, groundY, car) {
+  const plan = planLine(track, knots, skillOf(name, track, car)), { points, speed, marks } = plan, N = points.length, group = new THREE.Group();
   const side = points.map((_, i) => { const a = points[(i + N - 1) % N], b = points[(i + 1) % N], l = Math.hypot(b[0] - a[0], b[1] - a[1]); return [(b[1] - a[1]) / l, -(b[0] - a[0]) / l]; });
   const along = [0]; for (let i = 0; i < N; i++) along.push(along[i] + Math.hypot(points[(i + 1) % N][0] - points[i][0], points[(i + 1) % N][1] - points[i][1]));
   const total = along[N], pos = [], info = [], index = [], W = .6;
