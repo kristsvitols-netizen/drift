@@ -75,7 +75,7 @@ export function engineLoop(rpm, load) {
 
 // The starter motor: a geared whine that sags as each cylinder is squeezed.
 export function starter() {
-  const secs = 0.8, n = Math.round(secs * RATE), out = new Float32Array(n), body = biquad('band', 640, 1.2), low = biquad('low', 3400); let p = 0;
+  const secs = 1.02, n = Math.round(secs * RATE), out = new Float32Array(n), body = biquad('band', 640, 1.2), low = biquad('low', 3400); let p = 0;
   for (let i = 0; i < n; i++) {
     const t = i / RATE, squeeze = 0.5 + 0.5 * Math.sin(TAU * 10.5 * t - 1.2), up = 1 - Math.exp(-t / 0.05); p += (235 * up * (1 - 0.16 * squeeze)) / RATE;
     const tooth = ((p % 1) * 2 - 1) * 0.5 + Math.sin(TAU * 3 * p) * 0.3 + Math.sin(TAU * 7 * p) * 0.16;

@@ -144,7 +144,7 @@ export function createFlow(game) {
   function update(dt, now) {
     if (!round || round.over || screen === 'result') return; const T = game.together();
     if (round.hold > -1 && round.mode !== 'free') {
-      const n = Math.ceil(round.hold); if (n !== round.told) { round.told = n; if (n >= 0) { $('count').hidden = false; $('count').textContent = n > 0 ? n : 'Go!'; game.sound()?.lap(n === 0); } } round.hold -= dt; document.body.classList.toggle('hold', waiting()); if (round.hold <= -1) $('count').hidden = true;
+      const n = Math.ceil(round.hold); if (n !== round.told) { round.told = n; if (n >= 0) { $('count').hidden = false; $('count').textContent = n > 0 ? n : 'Go!'; game.sound()?.count(n === 0); } } round.hold -= dt; document.body.classList.toggle('hold', waiting()); if (round.hold <= -1) $('count').hidden = true;
     }
     if (round.hold > 0 || T.held) return; slide(dt, now); if (!T.racing) { if (inCity()) spots.update(dt, now.car, now.angle, now.ground && now.angle >= 12 && now.speed > 5); }
     if (round.mode === 'driftlaps') { round.time += round.last ? 0 : dt; if (round.last) { round.left -= dt; if (points === 0 || round.left < -8) return endDrift(); } tell(); }
