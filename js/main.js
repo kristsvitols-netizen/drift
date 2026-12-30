@@ -10,12 +10,15 @@ import { gridPlace, startGrid } from './start-grid.js';
 import { createRacingLine } from './racing-line.js';
 import { buildCar } from './car.js';
 import { buildTourneo } from './car-tourneo.js';
+import { buildE36 } from './car-e36.js';
+import { buildT2 } from './car-t2.js';
 import { createTogether } from './together.js';
 import { createReflections } from './reflections.js';
 import { createFlames } from './flames.js';
 import { createSound } from './sound.js';
 import { createFlow } from './flow.js';
 import { buildRoastery, HOME } from './roastery.js';
+import { createDamage, createChips, LEAST } from './damage.js';
 import { createCar, step, CAR, DEFAULT_TUNE, useSpec } from './physics.js';
 
 const $ = id => document.getElementById(id), DEG = 180 / Math.PI;
@@ -26,16 +29,17 @@ const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: false, 
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(56, 1, 0.1, 1600);
 const lamps = [];
 // The cars are built when first chosen, then kept. `model` is the one being driven.
-const CARS = { e46: { name: 'E46 Compact', voice: [1, 1], build: buildCar, wheel: .31, box: [1, 1.5, -2.32, 2.12], size: { half: .86, front: 2.05, back: -2.17 } }, tourneo: { name: 'Tourneo Connect', voice: [.74, .6], build: buildTourneo, wheel: .33, box: [1.12, 1.95, -2.42, 2.32], size: { half: .92, front: 2.2, back: -2.3 } } };
+const CARS = { e46: { name: 'E46 Compact', voice: [1, 1], build: buildCar, wheel: .31, box: [1, 1.5, -2.32, 2.12], size: { half: .86, front: 2.05, back: -2.17 } }, tourneo: { name: 'Tourneo Connect', voice: [.74, .6], build: buildTourneo, wheel: .33, box: [1.12, 1.95, -2.42, 2.32], size: { half: .92, front: 2.2, back: -2.3 } }, e36: { name: 'E36 Touring', voice: [.95, .95], build: buildE36, wheel: .317, box: [1.0, 1.47, -2.44, 2.2], size: { half: .85, front: 2.11, back: -2.32 } }, t2: { name: 'VW T2', voice: [.68, .5], build: buildT2, wheel: .33, box: [1.02, 2.05, -2.38, 2.36], size: { half: .87, front: 2.22, back: -2.25 } } };
 let carId = 'e46'; try { const saved = localStorage.getItem('drift-car'); if (Object.hasOwn(CARS, saved)) carId = saved; } catch { /* storage is optional */ }
-let model = null, flames = null, reflections = null;
+let model = null, flames = null, reflections = null, damage = null;
 const smoke = createSmoke(scene), skids = createSkids(scene);
 const graphics = createGraphics(renderer, scene, camera, { sky: createSky(), lamps });
-const hideFromPaint = [smoke.points];
+const chips = createChips(scene), hideFromPaint = [smoke.points, chips.mesh];
 function takeCar(id) {
-  const K = CARS[id]; if (!K.model) { K.model = K.build(); scene.add(K.model.car); K.bodyY = K.model.body.position.y; K.flames = createFlames(K.model.body, K.model.pipes); hideFromPaint.push(K.model.car); K.reflections = createReflections(renderer, scene, K.model.car, hideFromPaint); }
+  const K = CARS[id]; if (!K.model) { K.model = K.build(); scene.add(K.model.car); K.bodyY = K.model.body.position.y; K.model.helm.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.emissive?.setHex(0x23262d); } });   // the wheel stands out from the dark cabin
+  K.damage = createDamage(K.model, K.size); K.flames = createFlames(K.model.body, K.model.pipes); hideFromPaint.push(K.model.car); K.reflections = createReflections(renderer, scene, K.model.car, hideFromPaint); }
   for (const k of Object.values(CARS)) if (k.model) k.model.car.visible = k === K;
-  carId = id; ({ model, flames, reflections } = K); useSpec(id); voiceOf();
+  carId = id; ({ model, flames, reflections, damage } = K); useSpec(id); voiceOf();
 }
 let sound = null;
 function voiceOf() { sound?.engine(...CARS[carId].voice); }
@@ -128,6 +132,8 @@ addEventListener('keydown', e => {
   else if (e.code === 'KeyN' || e.code === 'KeyV') { if (at === 'drive' || at === 'menu') change(e.code === 'KeyN'); }
   else if (e.code === 'KeyT') flow.side(side === 'tune' ? null : 'tune');
   else if (e.code === 'KeyP') flow.side(side === 'duo' ? null : 'duo');
+  else if (e.code === 'KeyF') { if (at === 'drive') swapView(); }
+  else if (e.code === 'KeyH') { if (at === 'drive') repair(); }
   else if (e.code === 'KeyM') mute();
   else if (e.code === 'KeyG') setAid('ghost');
   else if (e.code === 'KeyL') setAid('line');
@@ -213,7 +219,7 @@ const air = { y: 0, vy: 0, up: 0, ground: 0 };
 function reset(fresh = false) {
   const T = city.track, here = T && !fresh && started ? T.locate(car.x, car.z).s : null;
   if (here !== null) { const [x, z] = T.pathAt(here), [tx, tz] = T.dirAt(here); car = createCar(x, z, Math.atan2(tx, tz)); car.u = 8; car.wheel = car.back = 8 / CAR.wheelR; car.gear = 1; }
-  else { const p = gridPlace(city, together.slot); car = createCar(p.x, p.z, p.h); laps?.stop(); lapFirst = true; }
+  else { const p = gridPlace(city, together.slot); car = createCar(p.x, p.z, p.h); laps?.stop(); lapFirst = true; damage.repair(); chips.clear(); }
   line?.restart(); camYaw = car.h; lean = { roll: 0, pitch: 0 }; Object.assign(air, { y: city.snow || city.hills ? level(car.x, car.z).y : 0, vy: 0, up: 0 }); air.ground = air.y; if (here !== null) return;
   for (const c of cones) Object.assign(c, { x: c.home[0], z: c.home[1], y: 0, vx: 0, vz: 0, vy: 0, tilt: 0, yaw: 0, hit: false });
   drawCones();
@@ -228,6 +234,13 @@ function drawCones() {
 const local = (px, pz) => { const dx = px - car.x, dz = pz - car.z, s = Math.sin(car.h), c = Math.cos(car.h); return [dx * c - dz * s, dx * s + dz * c]; };
 const world = (l, f) => { const s = Math.sin(car.h), c = Math.cos(car.h); return [car.x + f * s + l * c, car.z + f * c - l * s]; };
 let clock = 0, lastHit = 0;
+// Marks the bodywork where it was hit; (nx, nz) points into the car.
+let lastDent = -1;
+function dentAt(px, pz, nx, nz, v) {
+  lastDent = clock; const [l, f] = local(px, pz), s = Math.sin(car.h), c = Math.cos(car.h); damage.hit(l, .56, f, nx * c - nz * s, nx * s + nz * c, v);
+  const y = lift.y + .5; chips.burst(px, y, pz, nx * 1.5 + (s * car.u + c * car.v) * .4, nz * 1.5 + (c * car.u - s * car.v) * .4, Math.min(14, Math.round((v - LEAST) * 1.3))); for (let i = 0; i < Math.min(22, v * 1.6); i++) smoke.grit(px, y, pz, nx * 2, nz * 2);
+}
+function repair() { if (!damage.count) return; if (Math.hypot(car.u, car.v) > 1.5) return note('Stop the car to repair it', 2200); damage.repair(); note('Repaired'); }
 // Pushes the car out of something solid at (px, pz); (nx, nz) points from the obstacle to the car.
 // `solid` is false for deep snow.
 function bump(px, pz, nx, nz, depth, solid = true) {
@@ -237,6 +250,7 @@ function bump(px, pz, nx, nz, depth, solid = true) {
   const pvx = vx + car.r * rz, pvz = vz - car.r * rx, into = pvx * nx + pvz * nz;
   if (into >= 0) return;
   if (into < -0.8 && clock - lastHit > 0.15) { lastHit = clock; sound?.hit(Math.min(1, -into / 14), !!city.snow && solid === false); if (solid) { flow.crash(-into); if (into < -5) model.pop?.(); } }
+  if (solid && -into > LEAST && clock - lastDent > .12) dentAt(px, pz, nx, nz, -into);
   const hit = (dx, dz, amount) => {
     const arm = rz * dx - rx * dz, j = amount / (1 / CAR.mass + arm * arm / CAR.inertia);
     vx += j * dx / CAR.mass; vz += j * dz / CAR.mass; car.r += arm * j / CAR.inertia; return j;
@@ -327,7 +341,7 @@ function meet() {
 // The other half of a hit, sent by the other player's device.
 function shoved([x, z, dx, dz]) {
   const s = Math.sin(car.h), c = Math.cos(car.h), rx = x - car.x, rz = z - car.z; if (Math.hypot(rx, rz) > 6) return;
-  car.u += s * dx + c * dz; car.v += c * dx - s * dz; car.r = Math.max(-4, Math.min(4, car.r + (rz * dx - rx * dz) * CAR.mass / CAR.inertia)); lastHit = clock; sound?.hit(Math.min(1, Math.hypot(dx, dz) / 7));
+  car.u += s * dx + c * dz; car.v += c * dx - s * dz; car.r = Math.max(-4, Math.min(4, car.r + (rz * dx - rx * dz) * CAR.mass / CAR.inertia)); lastHit = clock; const push = Math.hypot(dx, dz); sound?.hit(Math.min(1, push / 7)); if (push * 1.6 > LEAST) dentAt(x, z, dx / push, dz / push, push * 1.6);
 }
 
 // ---------- Main loop ----------
@@ -372,12 +386,15 @@ function trackDrive(dt) {
   if (city.hills && air.up > .06) return;
   const speed = Math.hypot(car.u, car.v), k = Math.exp(-(off * .16 + sunk * Math.min(1.5, .2 + 9 / (speed + 6)) * Math.min(1, .12 + speed / 9)) * dt); if (speed > 1) { car.u *= k; car.v *= k; }
 }
+const worn = {};
 function advance(dt, input) {
   if (!city.snow && !city.dry || now.surface === undefined) Object.assign(now, tune, { surface: 1, calm: 1 });
   const wait = (together.held || flow.held) && { x: car.x, z: car.z, h: car.h };
   left += dt;
+  // A battered car is weaker and pulls to the side that was hit in front.
+  const h = damage.hurt, hurtInput = h.all ? { ...input, steer: Math.max(-1, Math.min(1, input.steer + h.pull * Math.min(1, Math.abs(car.u) / 8))) } : input;
   // Walls are checked every 1/120 s, so a fast car can't jump through one.
-  while (left >= DT) { step(car, input, DT, now); left -= DT; if (++steps % 4 === 0) { collide(); meet(); if (city.snow) snowDrive(DT * 4); else if (city.dry) { trackDrive(DT * 4); if (city.hills) hillDrive(DT * 4); } } }
+  while (left >= DT) { step(car, hurtInput, DT, h.all ? Object.assign(worn, now, { power: now.power * (1 - .42 * h.front) }) : now); left -= DT; if (++steps % 4 === 0) { collide(); meet(); if (city.snow) snowDrive(DT * 4); else if (city.dry) { trackDrive(DT * 4); if (city.hills) hillDrive(DT * 4); } } }
   if (wait) Object.assign(car, wait, { u: 0, v: 0, r: 0 });         // front-wheel drive would pull the car over the line against its handbrake
   moveCones(dt);
 }
@@ -394,11 +411,14 @@ function snowEffects(t, vx, vz, s, c, speed, rear, front, splash) {
   });
 }
 const nearCrowd = () => Math.max(0, ...(city.crowds ?? []).map(([x, z]) => 1 - Math.hypot(car.x - x, car.z - z) / 130)) ** 1.5;
+// Smoke from under the bonnet of a badly hit car.
+let fume = 0;
+function engineSmoke(dt, vx, vz) { chips.update(dt, city.groundY); const h = Math.max(0, damage.hurt.front - .45); if (h > 0) fume += h * 34 * dt; while (fume > 1) { fume--; const [x, z] = world((Math.random() - .5) * .7, CAR.front - .55); smoke.puff(x, lift.y + .95, z, vx * .55, vz * .55, .1 + h * .3); } }
 function effects(dt, input) {
   const s = Math.sin(car.h), c = Math.cos(car.h), vx = s * car.u + c * car.v, vz = c * car.u - s * car.v, t = CAR.track / 2, speed = Math.hypot(car.u, car.v);
   const rear = Math.max(0, car.rearSlip - 2.2), front = Math.max(0, car.frontSlip - 3); wet = 0; sprayed += dt; const flying = city.hills && air.up > .06;
   const splash = sprayed > 0.016; if (splash) sprayed = 0;
-  if (city.snow) { snowEffects(t, vx, vz, s, c, speed, rear, front, splash); smoke.update(dt); flames.update(dt); if (started) sound?.update(dt, car, input, { wet: .8, speed, snow: 1, ice: city.onIce(car.x, car.z), air: air.up > .06 ? 1 : 0 }); return; }
+  if (city.snow) { snowEffects(t, vx, vz, s, c, speed, rear, front, splash); engineSmoke(dt, vx, vz); smoke.update(dt); flames.update(dt); if (started) sound?.update(dt, car, input, { wet: .8, speed, snow: 1, ice: city.onIce(car.x, car.z), air: air.up > .06 ? 1 : 0 }); return; }
   [[t, CAR.a, front], [-t, CAR.a, front], [t, -CAR.b, rear], [-t, -CAR.b, rear]].forEach(([l, f, slip], i) => {
     const [x, z] = world(l, f), y = city.groundY(x, z), flat = y < 0.02, under = city.dry ? city.under(x, z) : 0, water = flat && !city.dry ? puddleAt(x, z) : 0; wet += under ? .2 : water / 4;
     skids.mark(i, x, z, flying ? 0 : flat || city.dry ? Math.min(0.62, slip * 0.09) * (1 - water) * (under ? .6 : 1) : 0, city.dry ? y : 0);
@@ -415,6 +435,7 @@ function effects(dt, input) {
     smoke.puff(x, .16 + (city.hills ? city.groundY(x, z) : 0), z, vx * .35 - s * kick * .16, vz * .35 - c * kick * .16, Math.min(.42, .1 + Math.max(rear, pulling ? front : 0) * .03));
   }
   smoke.update(dt); flames.update(dt); if (!started) return;
+  engineSmoke(dt, vx, vz);
   const heard = { wet, speed, air: flying ? 1 : 0 };
   if (city.dry) {
     Object.assign(heard, { gravel: sunk, grass: Math.max(0, off - sunk), wet: 0 });
@@ -433,7 +454,11 @@ function clearBack(dx, dz, want) {
   if (city.tight) while (want > 2.6 && city.outside(car.x + dx * want, car.z + dz * want) > -.35) want -= .3;   // houses that stand at an angle
   return want;
 }
-let look = 0; const lift = { y: 0, pitch: 0, roll: 0, bump: 0, cam: 0, snow: 0, high: 0 }, map = $('map').getContext('2d'); let camBack = 6, mapInfo = null, mapImage = null;
+let look = 0, glance = 0, seat = false; const head = new THREE.Vector3(), ahead = new THREE.Vector3(), up = new THREE.Vector3();
+try { seat = localStorage.getItem('drift-view') === 'inside'; } catch { /* storage is optional */ }
+function swapView() { seat = !seat; note(seat ? "Driver's view" : 'View from behind'); try { localStorage.setItem('drift-view', seat ? 'inside' : 'behind'); } catch { /* storage is optional */ } }
+$('view-btn').addEventListener('click', e => { swapView(); e.currentTarget.blur(); }); $('hurt').addEventListener('click', e => { repair(); e.currentTarget.blur(); });
+ const lift = { y: 0, pitch: 0, roll: 0, bump: 0, cam: 0, snow: 0, high: 0 }, map = $('map').getContext('2d'); let camBack = 6, mapInfo = null, mapImage = null;
 function drawMap() {
   const size = 150;
   if (!mapImage) { mapImage = document.createElement('canvas'); mapImage.width = mapImage.height = size * 2; mapInfo = city.minimap(mapImage.getContext('2d'), size * 2); }
@@ -464,7 +489,7 @@ function draw(dt, input) {
   model.body.rotation.set(lean.pitch, 0, lean.roll); lift.bump *= 1 - ease(9); model.body.position.y = CARS[carId].bodyY - lift.bump;
   spin[0] += (CAR.fwd ? car.wheel : car.u / CAR.wheelR) * dt; spin[1] += (CAR.fwd ? car.back : car.wheel) * dt;
   if (model.update?.(dt)) sound?.hit(.16);
-  model.wheels.forEach((w, i) => { w.spin.rotation.x = spin[i >> 1]; if (i < 2) w.pivot.rotation.y = car.steer; });
+  model.wheels.forEach((w, i) => { w.spin.rotation.x = spin[i >> 1]; if (i < 2) w.pivot.rotation.y = car.steer; }); model.helm.rotation.z = -car.steer * 3.2;
   model.glow.value += (((car.reversing ? input.gas : input.brake) || input.hand ? 1 : 0) - model.glow.value) * ease(25);
 
   // The camera looks partly where the car is going, so the slide is visible from behind.
@@ -478,12 +503,19 @@ function draw(dt, input) {
     camera.position.set(px, Math.max(lift.y + 1.15, city.groundY(px, pz) + .6), pz); camera.lookAt(car.x + Math.cos(a) * -wide, lift.y + (wide ? .45 : -.4), car.z + Math.sin(a) * wide);
   } else { lift.high += ((line && aids.line ? .85 : 0) - lift.high) * ease(2);   // a little higher, to see the line over the roof
     camera.position.set(cx, lift.y + 1.8 * narrow + lift.high + Math.max(0, 5 - camBack) * .35, cz); camera.lookAt(car.x + sx * 2.5, 0.95 + lift.y, car.z + sz * 2.5); }
-  if (started && !flow.over && (city.snow || city.hills)) { const g = city.groundY(camera.position.x, camera.position.z) + .7; if (camera.position.y < g) camera.position.y = g; }
+  // The view from the driver's seat: the head stays level with the car and looks a little into the slide.
+  const inside = seat && started && !flow.over;
+  if (inside) {
+    glance += (Math.max(-.5, Math.min(.5, slide * .45 + car.steer * .22)) - glance) * ease(6); model.car.updateMatrixWorld(true); head.fromArray(model.eye); head.z += Math.max(-.05, Math.min(.04, -car.ax * .004)); model.body.localToWorld(head); camera.position.copy(head);
+    ahead.set(model.eye[0] + Math.sin(glance), model.eye[1] - .09, model.eye[2] + Math.cos(glance)); model.body.localToWorld(ahead); up.set(0, 1, 0).transformDirection(model.body.matrixWorld); camera.up.lerpVectors(camera.up.set(0, 1, 0), up, .6); camera.lookAt(ahead); camera.up.set(0, 1, 0);
+  }
+  if (started && !flow.over && !inside && (city.snow || city.hills)) { const g = city.groundY(camera.position.x, camera.position.z) + .7; if (camera.position.y < g) camera.position.y = g; }
   // The camera tilts into the slide and trembles a little at speed.
-  if (started && !flow.over && !calmMotion) { lift.cam += (-slide * .055 - lift.cam) * ease(4); camera.rotateZ(lift.cam); const q = Math.min(1, Math.max(0, speed - 16) / 24) * .0035; camera.rotateX(Math.sin(clock * 47) * q); camera.rotateY(Math.sin(clock * 39 + 1) * q); }
-  if (!calmMotion) { const f = 56 + Math.min(12, speed * 0.28); if (Math.abs(f - camera.fov) > .02) { camera.fov += (f - camera.fov) * ease(3); camera.updateProjectionMatrix(); } }
+  if (started && !flow.over && !calmMotion) { lift.cam += ((inside ? 0 : -slide * .055) - lift.cam) * ease(4); camera.rotateZ(lift.cam); const q = Math.min(1, Math.max(0, speed - 16) / 24) * .0035; camera.rotateX(Math.sin(clock * 47) * q); camera.rotateY(Math.sin(clock * 39 + 1) * q); }
+  { const f = (inside ? 70 : 56) + (calmMotion ? 0 : Math.min(inside ? 6 : 12, speed * (inside ? .14 : .28))); if (Math.abs(f - camera.fov) > .02) { camera.fov += (f - camera.fov) * ease(3); camera.updateProjectionMatrix(); } }
 
   text('kmh', String(Math.round(speed * 3.6)));
+  { const pct = Math.round(damage.hurt.all * 100); if (shown.hurt !== pct) { shown.hurt = pct; $('hurt').hidden = pct < 1; $('hurt-is').textContent = `Damage ${pct}%`; $('hurt').classList.toggle('bad', pct >= 50); } }
   text('gear', input.clutch ? 'N' : car.reversing ? 'R' : String(car.gear + 1));
   const turning = Math.min(1, car.rpm / 7000).toFixed(3); if (shown.rev !== turning) { shown.rev = turning; $('rev').style.strokeDashoffset = 100 - turning * 100; $('rev').classList.toggle('hot', car.rpm > 6100); }
   if (started && dt > 0) flow.update(dt, { car, angle: Math.abs(car.slipAngle) * DEG, speed: car.u > 0 ? speed : 0, air: !!city.hills && air.up > .06, ground: air.up < .06 && (city.dry ? off < .5 : !city.snow || deep < .5) });
@@ -539,7 +571,7 @@ function frame(now) {
 const together = createTogether({
   raced: (...a) => flow.raced(...a), scene, hide: hideFromPaint, cars: CARS, maps: MAPS, note, go: useMap, clock: clockText, shoved, look: () => reflections.map, beep: last => sound?.lap(last),
   where() { if (!car || !city) return { map: null }; const s = Math.sin(car.h), c = Math.cos(car.h), T = city.track; return { map: mapId, car: carId, track: !!T, part: T ? ((T.locate(car.x, car.z).s - T.START) % T.LEN + T.LEN) % T.LEN / T.LEN : 0,
-    x: car.x, y: lift.y, z: car.z, h: car.h, pitch: lift.pitch + lean.pitch, roll: lift.roll + lean.roll, steer: car.steer, u: car.u, vx: s * car.u + c * car.v, vz: c * car.u - s * car.v, r: car.r, slip: car.rearSlip, brake: model.glow.value > .5 }; },
+    x: car.x, y: lift.y, z: car.z, h: car.h, pitch: lift.pitch + lean.pitch, roll: lift.roll + lean.roll, steer: car.steer, u: car.u, vx: s * car.u + c * car.v, vz: c * car.u - s * car.v, r: car.r, slip: car.rearSlip, brake: model.glow.value > .5, dents: [damage.repairs, damage.count, damage.log] }; },
   // Everybody in their own painted box behind the line.
   line() { flow.race(); if (!started) wake(); reset(true); },
 });
@@ -554,7 +586,7 @@ const flow = createFlow({ cars: CARS, maps: MAPS, clock: clockText, note, useMap
 new MutationObserver(() => { quiet(); if (flow.screen !== 'drive') releaseAll(); }).observe(document.body, { attributes: true, attributeFilter: ['data-screen'] });
 let first = 'city'; try { const saved = localStorage.getItem('drift-map'); if (Object.hasOwn(MAPS, saved)) first = saved; } catch { /* storage is optional */ }
 await useMap(first); if (!city) await useMap('city'); document.body.classList.add('ready');
-window.drift = { pad: readPad, inputNow, get car() { return car; }, tune, scene, camera, renderer, graphics, get city() { return city; }, get laps() { return laps; }, get line() { return line; }, air, useMap, reset, sound, get flames() { return flames; }, get model() { return model; }, start, useCar, flow, get carId() { return carId; }, together,
+window.drift = { pad: readPad, home: drawHome, inputNow, get car() { return car; }, tune, scene, camera, renderer, graphics, get city() { return city; }, get laps() { return laps; }, get line() { return line; }, air, useMap, reset, sound, get flames() { return flames; }, get model() { return model; }, get damage() { return damage; }, swapView, repair, start, useCar, flow, get carId() { return carId; }, together,
   frame(dt, input) { const i = { ...ZERO, ...input }; clock += dt; advance(dt, i); effects(dt, i); },
   // Runs the game without waiting for real time; used by the tests.
   sim(secs, input, show = 1) { start(); const i = { ...ZERO, ...input }; for (let t = 0; t < secs; t += 1 / 60) { clock += 1 / 60; advance(1 / 60, i); effects(1 / 60, i); } for (let k = 0; k < show; k++) draw(1 / 60, i); } };

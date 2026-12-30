@@ -1,8 +1,8 @@
 // Playing together, up to four players. Each device drives its own car and tells the others where it is, about 20 times a second.
 // Everything that arrives is checked first: the other side could send anything.
-import * as THREE from 'three';
+import { createDamage } from './damage.js';
 
-const $ = id => document.getElementById(id), LAPS = 3, WAIT = 5, SEND = .05, MOST = 3, CALM = 350, KEYS = ['x', 'y', 'z', 'h', 'pitch', 'roll', 'steer', 'u', 'vx', 'vz', 'r', 'slip'];
+const $ = id => document.getElementById(id), LAPS = 5, WAIT = 5, SEND = .05, MOST = 3, CALM = 350, KEYS = ['x', 'y', 'z', 'h', 'pitch', 'roll', 'steer', 'u', 'vx', 'vz', 'r', 'slip'];
 const PLACES = ['1st', '2nd', '3rd', '4th'], COLORS = ['#4fc3ff', '#ffd54a', '#7ff0a4'];
 const wrapped = a => Math.atan2(Math.sin(a), Math.cos(a)), short = v => Math.round(v * 1000) / 1000;
 
@@ -21,11 +21,12 @@ export function createTogether(game) {
     for (const k of ['u', 'vx', 'vz']) p[k] = Math.max(-90, Math.min(90, p[k])); p.r = Math.max(-8, Math.min(8, p.r));
     const q = g.race, r = q && typeof q === 'object' && typeof q.id === 'string' && q.id.length < 40 && [q.left, q.done].every(Number.isFinite) ? { id: q.id, left: q.left, done: q.done, time: Number.isFinite(q.time) ? q.time : null, order: Array.isArray(q.order) && q.order.length <= MOST + 1 && q.order.every(v => typeof v === 'string' && v.length < 200) ? q.order : [] } : null;
     const h = g.hit, hit = h && typeof h === 'object' && typeof h.to === 'string' && Number.isFinite(h.n) && Array.isArray(h.v) && h.v.length === 4 && h.v.every(v => Number.isFinite(v) && Math.abs(v) < 5000) && Math.hypot(h.v[2], h.v[3]) < 40 ? h : null;
-    return { hit, map: g.map, car: g.car, seq: g.seq, brake: g.brake === 1, p, race: r };
+    const d = g.dents, dents = Array.isArray(d) && d.length === 3 && [d[0], d[1]].every(v => Number.isInteger(v) && v >= 0 && v < 1e5) && Array.isArray(d[2]) && d[2].length <= 10 && d[2].every(q => Array.isArray(q) && q.length === 6 && q.every(v => Number.isFinite(v) && Math.abs(v) < 30)) ? d : null;
+    return { hit, dents, map: g.map, car: g.car, seq: g.seq, brake: g.brake === 1, p, race: r };
   }
   function dress(o, id) {                            // give this player the right car model
     if (o.kind === id) return; o.model && (o.model.car.visible = false); o.kind = id;
-    if (!o.models[id]) { const m = o.models[id] = game.cars[id].build(), all = new Set(); m.car.visible = false; m.y = m.body.position.y; game.scene.add(m.car); game.hide.push(m.car); m.car.traverse(q => { if (q.isMesh && q.material.isMeshStandardMaterial) all.add(q.material); }); m.shiny = [...all]; }
+    if (!o.models[id]) { const m = o.models[id] = game.cars[id].build(), all = new Set(); m.car.visible = false; m.y = m.body.position.y; game.scene.add(m.car); game.hide.push(m.car); m.car.traverse(q => { if (q.isMesh && q.material.isMeshStandardMaterial) all.add(q.material); }); m.shiny = [...all]; m.damage = createDamage(m, game.cars[id].size); }
     o.model = o.models[id];
   }
   function lose(id) { const o = others.get(id); if (!o) return; for (const m of Object.values(o.models)) { game.scene.remove(m.car); const i = game.hide.indexOf(m.car); if (i >= 0) game.hide.splice(i, 1); } others.delete(id); const q = race?.rivals.get(id), quit = q && !q.gone && q.time === null; if (q) q.gone = true; game.note(quit && !race.done ? `${name(id)} left the race` : `A player left. ${people()}`, 3500); }
@@ -59,7 +60,7 @@ export function createTogether(game) {
   function send() {
     const w = game.where(); if (!w.map || !room) return;
     const left = race ? (race.go - performance.now()) / 1000 : 0;
-    const g = { map: w.map, car: w.car, seq: ++count, brake: w.brake ? 1 : 0, hit: lastHit, p: KEYS.map(k => short(w[k] || 0)), race: race ? { id: race.id, left: short(left), done: short(race.at), time: race.time, order: race.order } : past };
+    const g = { map: w.map, car: w.car, seq: ++count, brake: w.brake ? 1 : 0, hit: lastHit, dents: w.dents, p: KEYS.map(k => short(w[k] || 0)), race: race ? { id: race.id, left: short(left), done: short(race.at), time: race.time, order: race.order } : past };
     try { Promise.resolve(room.presence({ g })).catch(() => {}); } catch { /* the next one will do */ }
   }
 
@@ -107,8 +108,8 @@ export function createTogether(game) {
       const g = o.g.p, age = Math.min(.3, (performance.now() - o.at) / 1000 + .05), old = performance.now() - o.at > 1500, k = old ? 0 : age, to = { ...g, x: g.x + g.vx * k, z: g.z + g.vz * k, h: g.h + g.r * k }, P = o.pose;
       if (!P || Math.hypot(P.x - to.x, P.z - to.z) > 12) o.pose = { ...to };
       else { const e = 1 - Math.exp(-14 * dt); P.x += g.vx * dt * (old ? 0 : 1); P.z += g.vz * dt * (old ? 0 : 1); P.h += g.r * dt * (old ? 0 : 1); for (const n of ['x', 'y', 'z', 'pitch', 'roll', 'steer', 'u', 'vx', 'vz', 'r', 'slip']) P[n] += (to[n] - P[n]) * e; P.h += wrapped(to.h - P.h) * e; }
-      o.solid = !old; const m = o.model, p = o.pose, spec = game.cars[o.kind]; m.car.position.set(p.x, p.y, p.z); m.car.rotation.set(p.pitch, p.h, 0, 'YXZ'); m.body.rotation.z = p.roll; o.wheel += p.u / spec.wheel * dt;
-      m.wheels.forEach((w, i) => { w.spin.rotation.x = o.wheel; if (i < 2) w.pivot.rotation.y = p.steer; }); m.glow.value += ((o.g.brake ? 1 : 0) - m.glow.value) * Math.min(1, dt * 25);
+      o.solid = !old; const m = o.model; if (o.g.dents) m.damage.follow(...o.g.dents); const p = o.pose, spec = game.cars[o.kind]; m.car.position.set(p.x, p.y, p.z); m.car.rotation.set(p.pitch, p.h, 0, 'YXZ'); m.body.rotation.z = p.roll; o.wheel += p.u / spec.wheel * dt;
+      m.wheels.forEach((w, i) => { w.spin.rotation.x = o.wheel; if (i < 2) w.pivot.rotation.y = p.steer; }); m.helm.rotation.z = -p.steer * 3.2; m.glow.value += ((o.g.brake ? 1 : 0) - m.glow.value) * Math.min(1, dt * 25);
       if (env) for (const q of m.shiny) if (q.envMap !== env) { q.envMap = env; q.needsUpdate = true; }
       o.puff += old ? 0 : Math.min(60, Math.max(0, p.slip - 2.2) * 9) * dt; while (o.puff > 1) { o.puff--; const l = (Math.random() < .5 ? .72 : -.72), s = Math.sin(p.h), c = Math.cos(p.h); smoke(p.x + l * c - 1.5 * s, p.y + .16, p.z - l * s - 1.5 * c, p.vx * .35, p.vz * .35, Math.min(.4, .1 + p.slip * .025)); }
     }

@@ -1,6 +1,7 @@
 // The E46 Compact. The body is one smooth shell lofted through cross-sections; glass, panel gaps,
 // tail lights and trim are drawn on it by the paint shader. Forward is +z, left is +x, ground is y = 0.
 import * as THREE from 'three';
+import { battered } from './damage.js';
 import { CAR } from './physics.js';
 import { sticker, logoLine, logoStack } from './brand.js';
 
@@ -98,7 +99,7 @@ function shell() {
     const a = rows[i][j], b = rows[i][(j + 1) % n], c = rows[i + 1][j], d = rows[i + 1][(j + 1) % n]; idx.push(a, c, b, b, c, d);
   }
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('info', new THREE.Float32BufferAttribute(info, 3));
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('info', new THREE.Float32BufferAttribute(info, 3)); g.setAttribute('rest', g.attributes.position);
   g.setIndex(idx); g.computeVertexNormals(); return g;
 }
 
@@ -193,8 +194,8 @@ function shellMaterial(color, glow, part) {
   const PART = { paint: 0, glass: 1, lining: 2 }[part]; m.customProgramCacheKey = () => 'e46-' + part;
   m.onBeforeCompile = s => {
     s.uniforms.brakeGlow = glow;
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 info; varying vec3 vI, vP;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvI = info; vP = position;');
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 info, rest; varying vec3 vI, vP;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvI = info; vP = rest;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#define PART ${PART}
 #include <common>
       float hash1(vec3 p){ p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
@@ -235,7 +236,7 @@ function shellMaterial(color, glow, part) {
       material.clearcoat *= 1. - .96 * trimM; material.clearcoat *= 1. - gap * (1. - lens);
       #endif`);
   };
-  return m;
+  return battered(m);
 }
 
 export function buildCar() {
@@ -255,7 +256,7 @@ export function buildCar() {
 
   const skin = shell(), hull = add(skin, shellMaterial(COLOR, glow, 'paint')); hull.material.shadowSide = THREE.DoubleSide;
   const lining = add(skin, shellMaterial(COLOR, glow, 'lining')), glass = add(above(skin, .7), shellMaterial(COLOR, glow, 'glass')); lining.castShadow = glass.castShadow = false; lining.userData.inner = glass.userData.inner = true; glass.renderOrder = 2;
-  cabin(add, std, box);
+  const helm = cabin(add, std, box, body);
 
   for (const x of [-1, 1]) {
     for (const z of ARCH.z) {
@@ -345,8 +346,8 @@ export function buildCar() {
   // Rocket Bean stickers: on both doors, on the bonnet and across the top of the windscreen.
   for (const side of [1, -1]) body.add(sticker(hull, { from: [side * 1.6, .655, .165], dir: [-side, 0, 0], right: [0, 0, -side], w: .98, h: .23, size: 1024, draw: (g, w, h) => logoLine(g, w / 2, h / 2, h * .94, '#ffffff', '#ffffff') }));
   body.add(sticker(hull, { from: [0, 2, 1.36], dir: [0, -1, 0], right: [1, 0, 0], w: .56, h: .56, ny: 20, nx: 20, draw: (g, w, h) => logoStack(g, w / 2, h / 2, h * .96, '#ffffff', '#ffffff') }));
-  body.position.y = -.032; merge(body, hull, lining, glass, ...body.children.filter(m => m.renderOrder > 2)); wheels.forEach(w => { merge(w.spin); merge(w.pivot, w.spin); });
-  return { car, body, wheels, glow, pipes };
+  body.position.y = -.032; merge(body, hull, lining, glass, helm.parent, ...body.children.filter(m => m.renderOrder > 2)); merge(helm); wheels.forEach(w => { merge(w.spin); merge(w.pivot, w.spin); });
+  return { car, body, wheels, glow, pipes, helm, eye: [.34, 1.16, .06] };
 }
 
 // The same shell without the triangles below `y`, for the glass.
@@ -374,7 +375,7 @@ export function merge(group, ...keep) {
 }
 
 // Seats, dashboard and driver, seen through the tinted glass.
-function cabin(add, std, box) {
+function cabin(add, std, box, body) {
   const cloth = std({ color: 0x24262b, roughness: .95 }), plastic = std({ color: 0x15161a, roughness: .8 }), seam = std({ color: 0x1b4fa0, roughness: .9 });
   const dials = new THREE.MeshBasicMaterial({ color: new THREE.Color(.30, .10, .025) }), suit = std({ color: 0x9a2418, roughness: .85 }), helmet = new THREE.MeshPhysicalMaterial({ color: 0xe9e9e4, roughness: .25, clearcoat: 1 }), visor = std({ color: 0x050608, roughness: .08, metalness: .5 });
   const soft = (w, h, d, r = .05) => { const g = new THREE.BoxGeometry(w, h, d, 6, 6, 6), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const v = new THREE.Vector3().fromBufferAttribute(p, i), c = new THREE.Vector3(clamp(v.x, -w / 2 + r, w / 2 - r), clamp(v.y, -h / 2 + r, h / 2 - r), clamp(v.z, -d / 2 + r, d / 2 - r)); v.sub(c); if (v.lengthSq() > 1e-9) v.setLength(r); v.add(c); p.setXYZ(i, v.x, v.y, v.z); } g.computeVertexNormals(); return g; };
@@ -386,7 +387,9 @@ function cabin(add, std, box) {
     add(soft(.27, .17, .1, .045), cloth, x, 1.185, -.475).rotation.x = -.15;
   }
   add(soft(1.24, .16, .46, .06), cloth, 0, .53, -.98); add(soft(1.24, .52, .13, .06), cloth, 0, .80, -1.28).rotation.x = -.3; for (const x of [-.34, .34]) add(soft(.24, .12, .08, .035), cloth, x, 1.08, -1.38); add(box(1.2, .02, .42), plastic, 0, .93, -1.62);
-  const rim = add(new THREE.TorusGeometry(.18, .014, 10, 36), plastic, .36, .87, .40); rim.rotation.x = -.42; for (const a of [0, 2.2, -2.2]) { const sp = add(box(.026, .16, .012), plastic, .36 + Math.sin(a) * .08, .87 - Math.cos(a) * .075, .40 - Math.cos(a) * -.03); sp.rotation.set(-.42, 0, a); }
+  const place = new THREE.Group(), helm = new THREE.Group(); body.add(place); place.add(helm); place.position.set(.36, .87, .40); place.rotation.x = .42;   // the wheel turns inside its tilted place
+  add(new THREE.TorusGeometry(.18, .014, 10, 36), plastic, 0, 0, 0, helm); add(new THREE.CylinderGeometry(.05, .055, .03, 24).rotateX(Math.PI / 2), plastic, 0, 0, .01, helm); for (const a of [Math.PI, 1.35, -1.35]) add(box(.026, .16, .012), plastic, Math.sin(a) * .09, Math.cos(a) * .09, .006, helm).rotation.z = -a;
   add(soft(.42, .5, .24, .1), suit, .36, .84, -.2).rotation.x = -.2; add(new THREE.SphereGeometry(.135, 26, 18), helmet, .36, 1.18, -.2).scale.set(.95, 1.02, 1.12); add(new THREE.SphereGeometry(.137, 26, 12, 0, Math.PI, 1.15, .62), visor, .36, 1.18, -.195).scale.set(.95, 1.02, 1.12);
   for (const k of [-1, 1]) { const a = new THREE.Vector3(.36 + k * .22, .98, -.17), b = new THREE.Vector3(.36 + k * .165, .92, .37), arm = add(new THREE.CapsuleGeometry(.045, a.distanceTo(b), 6, 12), suit); arm.position.copy(a).lerp(b, .5); arm.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()); }
+  return helm;
 }

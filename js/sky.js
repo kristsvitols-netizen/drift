@@ -12,7 +12,7 @@ Object.defineProperty(THREE.Material.prototype, 'onBeforeCompile', {
   configurable: true, set(f) { own.set(this, f); wrapped.delete(this); },
   get() {
     let w = wrapped.get(this); if (w) return w; const f = own.get(this) ?? plainCompile;
-    w = (s, r) => { f.call(this, s, r); Object.assign(s.uniforms, skyUniforms); s.vertexShader = DECLARED + s.vertexShader; s.fragmentShader = DECLARED + s.fragmentShader; };
+    w = (s, r) => { f.call(this, s, r); if (s.fragmentShader.startsWith(DECLARED)) return; Object.assign(s.uniforms, skyUniforms); s.vertexShader = DECLARED + s.vertexShader; s.fragmentShader = DECLARED + s.fragmentShader; };
     w.toString = () => f.toString(); wrapped.set(this, w); return w;      // three.js tells programs apart by this text
   },
 });

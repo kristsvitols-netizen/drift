@@ -1,6 +1,7 @@
 // A black 2025 Ford Tourneo Connect with the Rocket Bean logo on its side windows. Built like the E46: one smooth shell through
 // cross-sections, with glass, lamps, grille and panel gaps drawn on it by the paint shader. Forward is +z, left is +x, ground is y = 0.
 import * as THREE from 'three';
+import { battered } from './damage.js';
 import { merge, above } from './car.js';
 import { sticker, logoLine, logoStack, COPPER, CREAM } from './brand.js';
 
@@ -56,7 +57,7 @@ function shell() {
   for (let k = 1; k <= 5; k++) { const a = k / 5 * Math.PI / 2; row(BACK + R - R * Math.sin(a), 1, BC, R * (1 - Math.cos(a))); }
   for (let k = 1; k <= CAP; k++) row(BACK, 1 - (k / CAP) * .999, BC, R);
   const n = rows[0].length; for (let i = 0; i + 1 < rows.length; i++) for (let j = 0; j < n; j++) { const a = rows[i][j], b = rows[i][(j + 1) % n], c = rows[i + 1][j], d = rows[i + 1][(j + 1) % n]; idx.push(a, c, b, b, c, d); }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('info', new THREE.Float32BufferAttribute(info, 3)); g.setIndex(idx); g.computeVertexNormals(); return g;
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('info', new THREE.Float32BufferAttribute(info, 3)); g.setAttribute('rest', g.attributes.position); g.setIndex(idx); g.computeVertexNormals(); return g;
 }
 
 const DETAIL = `
@@ -88,7 +89,7 @@ function shellMaterial(color, glow, part, hole, gate = 0) {
   const PART = { paint: 0, glass: 1, lining: 2 }[part]; m.customProgramCacheKey = () => 'tourneo-' + part + gate;
   m.onBeforeCompile = s => {
     s.uniforms.brakeGlow = glow; s.uniforms.hole = hole;
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 info; varying vec3 vI, vP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvI = info; vP = position;');
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 info, rest; varying vec3 vI, vP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvI = info; vP = rest;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#define PART ${PART}
 #define GATE ${gate}
 #include <common>
@@ -122,7 +123,7 @@ function shellMaterial(color, glow, part, hole, gate = 0) {
       material.clearcoat *= (1. - .96 * trimM) * (1. - gap);
       #endif`);
   };
-  return m;
+  return battered(m);
 }
 
 export function buildTourneo() {
@@ -153,11 +154,12 @@ export function buildTourneo() {
   add(box(1.3, .035, .17), paint, 0, 1.775, backZ(0, 1.76) + .02).rotation.x = -.04; add(box(.34, .014, .012), std({ color: 0x7a0a0c, emissive: 0xff1408, emissiveIntensity: .6 }), 0, 1.757, backZ(0, 1.76) - .066); door(box(.4, .01, .014), trim, .12, 1.2, backZ(0, 1.2) - .012).rotation.z = .06;
   for (const x of [-1, 1]) add(box(.13, .03, .008), std({ color: 0x8c0c10, emissive: 0x500000, emissiveIntensity: .4 }), x * .7, .46, backZ(.7, .46) - .004);
   // Seats, dashboard and driver behind the glass.
+  let helm;
   { const cloth = std({ color: 0x1d1f23, roughness: .95 }), plastic = std({ color: 0x15161a, roughness: .8 }), shirt = std({ color: 0xcf734f, roughness: .85 }), skinTone = std({ color: 0xb98468, roughness: .7 }), hat = std({ color: 0x0d0c0c, roughness: .8 });
-    add(box(1.5, .04, 3.3), plastic, 0, .42, -.5); add(box(1.5, .24, .42), plastic, 0, 1.0, .98); add(box(.3, .16, .02), new THREE.MeshBasicMaterial({ color: new THREE.Color(.1, .16, .28) }), 0, 1.2, .8);
+    add(box(1.5, .04, 3.3), plastic, 0, .42, -.5); add(box(1.5, .24, .42), plastic, 0, 1.0, .98); add(box(.3, .16, .02), new THREE.MeshBasicMaterial({ color: new THREE.Color(.012, .03, .06) }), 0, 1.17, .8);
     for (const z of [.12, -.8]) for (const x of [-.4, .4]) { add(box(.5, .16, .5), cloth, x, .68, z); add(box(.5, .62, .14), cloth, x, 1.02, z - .3).rotation.x = -.16; add(box(.26, .16, .09), cloth, x, 1.42, z - .37); }
     add(new THREE.CapsuleGeometry(.17, .32, 6, 14), shirt, .4, 1.05, -.02); add(new THREE.SphereGeometry(.105, 20, 14), skinTone, .4, 1.43, 0); add(new THREE.SphereGeometry(.112, 20, 8, 0, 6.3, 0, 1.45), hat, .4, 1.45, 0); add(box(.15, .012, .12), hat, .4, 1.468, .13);
-    const rim = add(new THREE.TorusGeometry(.18, .014, 10, 32), plastic, .4, 1.08, .58); rim.rotation.x = -.5; for (const k of [-1, 1]) { const a = new THREE.Vector3(.4 + k * .2, 1.2, 0), b = new THREE.Vector3(.4 + k * .16, 1.12, .55), arm = add(new THREE.CapsuleGeometry(.042, a.distanceTo(b), 6, 10), shirt); arm.position.copy(a).lerp(b, .5); arm.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()); } }
+    const place = new THREE.Group(); helm = new THREE.Group(); body.add(place); place.add(helm); place.position.set(.4, 1.08, .58); place.rotation.x = .5; add(new THREE.TorusGeometry(.18, .014, 10, 32), plastic, 0, 0, 0, helm); add(new THREE.CylinderGeometry(.055, .06, .03, 24).rotateX(Math.PI / 2), plastic, 0, 0, .01, helm); for (const a of [Math.PI, 1.4, -1.4]) add(box(.03, .15, .012), plastic, Math.sin(a) * .1, Math.cos(a) * .1, .006, helm).rotation.z = -a; for (const k of [-1, 1]) { const a = new THREE.Vector3(.4 + k * .2, 1.2, 0), b = new THREE.Vector3(.4 + k * .16, 1.12, .55), arm = add(new THREE.CapsuleGeometry(.042, a.distanceTo(b), 6, 10), shirt); arm.position.copy(a).lerp(b, .5); arm.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()); } }
   // Boxes of coffee in the back.
   { const side = std({ roughness: .9, map: pic(256, 180, (g, w, h) => { g.fillStyle = '#b98a5a'; g.fillRect(0, 0, w, h); g.fillStyle = '#d9b88a'; g.fillRect(0, h * .44, w, h * .1); logoStack(g, w * .5, h * .5, h * .8, '#1a1210', '#1a1210'); }) });
     for (const [x, y, z, a] of [[-.36, .62, -1.78, .05], [.33, .62, -1.74, -.08], [-.05, .98, -1.76, .12]]) add(box(.56, .36, .42), side, x, y, z).rotation.y = a; }
@@ -184,7 +186,7 @@ export function buildTourneo() {
     add(new THREE.CylinderGeometry(.05, .058, .03, 28).rotateZ(-Math.PI / 2), alloy, .064, 0, 0, out); add(new THREE.CylinderGeometry(.024, .024, .008, 20).rotateZ(Math.PI / 2), std({ color: 0x0d2f7a, roughness: .3 }), .082, 0, 0, out); add(new THREE.CylinderGeometry(.155, .155, .022, 40).rotateZ(Math.PI / 2), steel, 0, 0, 0, out);
     wheels.push({ pivot, spin });
   }
-  merge(gate, ...panels, ...gate.children.filter(m => m.renderOrder > 2)); merge(body, hull, lining, glass, gate, ...body.children.filter(m => m.renderOrder > 2)); wheels.forEach(w => { merge(w.spin); merge(w.pivot, w.spin); });
+  merge(gate, ...panels, ...gate.children.filter(m => m.renderOrder > 2)); merge(body, hull, lining, glass, gate, helm.parent, ...body.children.filter(m => m.renderOrder > 2)); merge(helm); wheels.forEach(w => { merge(w.spin); merge(w.pivot, w.spin); });
   // After a hard knock the tailgate flies open, swings for a moment and falls shut. `update` is true when it bangs shut.
   let angle = 0, speed = 0, left = 0;
   const pop = () => { left = 1.1; speed = Math.max(speed, 9); };
@@ -193,5 +195,5 @@ export function buildTourneo() {
     for (let t = Math.min(dt, .1); t > 1e-6; t -= .008) { const h = Math.min(.008, t); speed += (left ? (1.45 - angle) * 90 - speed * 7 : -13 * Math.cos(angle * .8) - speed * .6) * h; angle += speed * h; if (angle <= 0) { angle = 0; shut = !left && speed < -1; speed = 0; break; } }
     hole.value = angle > 0 ? 1 : 0; gate.rotation.x = angle; for (const m of panels) m.visible = angle > 0; return shut;
   }
-  return { car, body, wheels, glow, pipes, pop, update };
+  return { car, body, wheels, glow, pipes, pop, update, helm, eye: [.38, 1.4, .1] };
 }

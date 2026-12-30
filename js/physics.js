@@ -21,6 +21,8 @@ export const CAR = {
 const E46 = { ...CAR }, SPECS = {
   e46: E46,
   tourneo: { ...E46, mass: 1610, inertia: 2650, a: 1.31, b: 1.445, cgHeight: 0.6, wheelR: 0.33, track: 1.56, engine: 1.05, fwd: true, gripF: 1.06, gripR: 0.98, slideR: 0.72, calm: 3200, catchPull: 22000, half: 0.92, front: 2.2, back: -2.3 },
+  e36: { ...E46, mass: 1430, inertia: 2300, a: 1.31, b: 1.39, cgHeight: 0.52, wheelR: 0.317, track: 1.43, engine: 1.06, gripR: 1.02, calm: 3300, catchPull: 18000, half: 0.85, front: 2.11, back: -2.32 },
+  t2: { ...E46, mass: 1480, inertia: 2550, a: 1.17, b: 1.23, cgHeight: 0.64, wheelR: 0.33, track: 1.41, engine: 0.95, gripF: 0.96, gripR: 0.9, calm: 3700, catchPull: 15000, half: 0.87, front: 2.22, back: -2.25 },
 };
 export const useSpec = id => Object.assign(CAR, SPECS[id]);
 
