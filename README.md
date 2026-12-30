@@ -8,3 +8,5 @@ Playing together from two devices, and records shared between players, work only
 Keys: WASD or arrows drive, Space handbrake, Shift or E clutch, V change car, F driver's view, H repair the car, N change map, R reset, T settings.
 
 The Riga streets map (`js/riga-data.js`) is made from Overture Maps data, which comes from OpenStreetMap: © OpenStreetMap contributors, Open Database License. After changing its route, run `node tools/find-line.mjs riga` and `node tools/make-outlines.mjs` again.
+
+The Biķernieki map (`js/bikernieki-data.js`) is the big combined lap from OpenStreetMap: © OpenStreetMap contributors, Open Database License. The map data only says where the road climbs and falls, so the heights are estimates, and the road is 14 m wide to leave room for drifting. After changing it, run `node tools/find-line.mjs bikernieki > js/line-bikernieki.js` and `node tools/make-outlines.mjs > js/maps-info.js` again.

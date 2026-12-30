@@ -1,5 +1,5 @@
 // Finds the fastest line round a track by trying small changes and keeping those that save time.
-// Run it again after changing a track's shape or width: node tools/find-line.mjs circuit > js/line-circuit.js   (or: forest, lake, ring, cauldron, jumps)
+// Run it again after changing a track's shape or width: node tools/find-line.mjs circuit > js/line-circuit.js   (or: forest, lake, ring, cauldron, jumps, bikernieki)
 import fs from 'fs'; import os from 'os'; import path from 'path'; import { pathToFileURL } from 'url';
 const root = path.resolve(import.meta.dirname, '..'), name = process.argv[2], dir = fs.mkdtempSync(path.join(os.tmpdir(), 'line-'));
 fs.cpSync(path.join(root, 'js'), path.join(dir, 'js'), { recursive: true }); fs.copyFileSync(path.join(root, 'package.json'), path.join(dir, 'package.json'));
