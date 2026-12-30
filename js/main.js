@@ -21,6 +21,7 @@ import { createFlow } from './flow.js';
 import { createShared } from './shared.js';
 import { buildRoastery, HOME } from './roastery.js';
 import { createDamage, createChips, LEAST } from './damage.js';
+import { SOIL } from './finish.js';
 import { createCar, step, CAR, DEFAULT_TUNE, useSpec } from './physics.js';
 
 const $ = id => document.getElementById(id), DEG = 180 / Math.PI;
@@ -90,7 +91,7 @@ async function useMap(id) {
         M.guide = dt => { const q = line.guide(dt, Math.hypot(car.u, car.v)); q.y = M.made.track.roadY?.(M.made.track.locate(q.x, q.z).s) ?? 0; return q; };
       }
     }
-    laps?.stop(); mapId = id; city = M.made; ({ cones, coneMesh } = city); tall = M.tall; line = M.line ?? null; if (rival?.map !== id) rival = null; takeLaps(); showAids(); sound?.place(id); mapImage = null; $('map').setAttribute('aria-label', M.name + ' map');
+    laps?.stop(); mapId = id; city = M.made; for (const k of Object.values(CARS)) { k.model?.finish.wash(); k.model?.finish.cool(); } ({ cones, coneMesh } = city); tall = M.tall; line = M.line ?? null; if (rival?.map !== id) rival = null; takeLaps(); showAids(); sound?.place(id); mapImage = null; $('map').setAttribute('aria-label', M.name + ' map');
     skids.clear(); skids.tint(city.snow ? 0x37465a : 0x0a0a0c); reset(true); $('lap').hidden = !laps; showLap(true);
     if (!started && !M.warm) {                         // one unseen frame of the new map, so that Drive starts without a stutter
       M.warm = started = true; scenery(); camera.position.set(car.x - Math.sin(car.h) * 6, model.car.position.y + 2, car.z - Math.cos(car.h) * 6); camera.lookAt(car.x, model.car.position.y + 1, car.z);
@@ -254,7 +255,7 @@ function dentAt(px, pz, nx, nz, v) {
   lastDent = clock; const [l, f] = local(px, pz), s = Math.sin(car.h), c = Math.cos(car.h); damage.hit(l, .56, f, nx * c - nz * s, nx * s + nz * c, v);
   const y = lift.y + .5; chips.burst(px, y, pz, nx * 1.5 + (s * car.u + c * car.v) * .4, nz * 1.5 + (c * car.u - s * car.v) * .4, Math.min(14, Math.round((v - LEAST) * 1.3))); for (let i = 0; i < Math.min(22, v * 1.6); i++) smoke.grit(px, y, pz, nx * 2, nz * 2);
 }
-function repair() { if (!damage.count) return; if (Math.hypot(car.u, car.v) > 1.5) return note('Stop the car to repair it', 2200); damage.repair(); note('Repaired'); }
+function repair() { const bent = damage.count > 0, dirty = model.finish.dirt > .15; if (!bent && !dirty) return; if (Math.hypot(car.u, car.v) > 1.5) return note(bent ? 'Stop the car to repair it' : 'Stop the car to wash it', 2200); damage.repair(); model.finish.wash(); note(bent ? 'Repaired and washed' : 'Washed'); }
 // Pushes the car out of something solid at (px, pz); (nx, nz) points from the obstacle to the car.
 // `solid` is false for deep snow.
 // `on` is what it is made of, for the sound: 'wall', 'rail', 'tree' or 'car'.
@@ -415,6 +416,14 @@ function advance(dt, input) {
   moveCones(dt);
 }
 let sprayed = 0, wet = 0;
+// Dirt gathers with every metre driven: slowly from the road, faster from puddles, and quickly off the road and in snow. Hard stops heat the brakes.
+function wearFinish(dt, input, speed) {
+  const go = Math.min(1, speed / 18), slip = Math.min(1, car.rearSlip / 8), grounded = air.up < .06; let soil = .0032, tint = SOIL.road;
+  if (city.snow) { soil = .010 + .03 * slip + .05 * deep; tint = SOIL.snow; }
+  else if (city.dry && (loose > .2 || off > .2)) { const mud = off > loose; soil = mud ? .055 * off : .022 * loose; tint = mud ? SOIL.earth : SOIL.dust; }
+  else soil += .022 * wet;
+  model.finish.update(dt, { brake: grounded ? car.reversing ? input.gas : input.brake : 0, hand: grounded && input.hand ? 1 : 0, speed, soil: grounded ? soil * go : 0, tint });
+}
 // Every wheel throws up snow; a sliding one throws a lot more. On clean ice there is little to throw.
 function snowEffects(t, vx, vz, s, c, speed, rear, front, splash) {
   if (air.up > .06) { for (let i = 0; i < 4; i++) skids.mark(i, 0, 0, 0); return; }
@@ -432,7 +441,7 @@ let fume = 0;
 function engineSmoke(dt, vx, vz) { chips.update(dt, city.groundY); const h = Math.max(0, damage.hurt.front - .45); if (h > 0) fume += h * 34 * dt; while (fume > 1) { fume--; const [x, z] = world((Math.random() - .5) * .7, CAR.front - .55); smoke.puff(x, lift.y + .95, z, vx * .55, vz * .55, .1 + h * .3); } }
 function effects(dt, input) {
   const s = Math.sin(car.h), c = Math.cos(car.h), vx = s * car.u + c * car.v, vz = c * car.u - s * car.v, t = CAR.track / 2, speed = Math.hypot(car.u, car.v);
-  const rear = Math.max(0, car.rearSlip - 2.2), front = Math.max(0, car.frontSlip - 3); wet = 0; sprayed += dt; const flying = city.hills && air.up > .06;
+  wearFinish(dt, input, speed); const rear = Math.max(0, car.rearSlip - 2.2), front = Math.max(0, car.frontSlip - 3); wet = 0; sprayed += dt; const flying = city.hills && air.up > .06;
   const splash = sprayed > 0.016; if (splash) sprayed = 0;
   if (city.snow) { snowEffects(t, vx, vz, s, c, speed, rear, front, splash); engineSmoke(dt, vx, vz); smoke.update(dt); flames.update(dt); if (started) sound?.update(dt, car, input, { wet: .8, spray: 0, speed, snow: 1, ice: city.onIce(car.x, car.z), air: air.up > .06 ? 1 : 0 }); return; }
   [[t, CAR.a, front], [-t, CAR.a, front], [t, -CAR.b, rear], [-t, -CAR.b, rear]].forEach(([l, f, slip], i) => {

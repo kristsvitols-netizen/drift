@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { surfaceUniforms as S, noiseTex } from './surfaces.js';
 import { SUN, SUN_GLSL, HORIZON, skyUniforms, setMood } from './sky.js';
 import { particleUniforms } from './effects.js';
+import { finishUniforms } from './finish.js';
 
 // Haze takes the colour of the sky behind it. Patched here, before any material is compiled.
 const C = THREE.ShaderChunk;
@@ -49,7 +50,7 @@ export function createGraphics(renderer, scene, camera, { sky, lamps = [] }) {
     const g = gradePass.uniforms; g.exposure.value = on ? L.expose : 1; g.lowTint.value.fromArray(L.shadows); g.highTint.value.fromArray(L.lights);
   }
   // Each map has its own time of day.
-  function useMood(name) { if (name === mood) return; light = setMood(mood = name); if (!envs.has(name)) envs.set(name, bake(0)); setSky(skyOn); }
+  function useMood(name) { if (name === mood) return; light = setMood(mood = name); finishUniforms.night.value = Math.min(1, light.beams / 1.7); if (!envs.has(name)) envs.set(name, bake(0)); setSky(skyOn); }
 
   // ---------- Pictures to draw into ----------
   const rt = (o = {}) => new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false, ...o });

@@ -2,6 +2,7 @@
 // with glass, grille, louvres and panel gaps drawn on it by the paint shader. Forward is +z, left is +x, ground is y = 0.
 import * as THREE from 'three';
 import { battered } from './damage.js';
+import { finish } from './finish.js';
 import { merge, above } from './car.js';
 import { sticker, logoLine } from './brand.js';
 
@@ -131,8 +132,13 @@ export function buildT2() {
   // Which way the skin faces at (x, y) on the front (1) or back (-1), for parts that lie on it.
   const face = (o, x, y, s, out = 0) => { const f = s > 0 ? frontZ : backZ, e = .01, n = V(-(f(x + e, y) - f(x - e, y)) / (2 * e), -(f(x, y + e) - f(x, y - e)) / (2 * e), 1).normalize().multiplyScalar(s); o.position.set(x, y, f(x, y)).addScaledVector(n, out); o.lookAt(o.position.clone().add(n)); return o; };
 
-  const lens = std({ color: 0xcfd3d6, roughness: .12, emissive: 0xfff0cf, emissiveIntensity: 2.4 }), amber = std({ color: 0xd0560a, roughness: .25, emissive: 0xff5a00, emissiveIntensity: .25 });
-  const lampRed = std({ color: 0x7a0508, roughness: .2, emissive: 0xff0805, emissiveIntensity: 1 }); lampRed.customProgramCacheKey = () => 't2-tail'; lampRed.onBeforeCompile = s => { s.uniforms.brakeGlow = glow; s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float brakeGlow;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance *= .28 + 2.6 * brakeGlow;'); };
+  const lens = std({ color: 0xcfd3d6, roughness: .12, emissive: 0xfff0cf, emissiveIntensity: 1 }), amber = std({ color: 0xd0560a, roughness: .25, emissive: 0xff5a00, emissiveIntensity: .25 });
+  // Old headlamp glass: upright ribs over a silver bowl, brightest at the bulb. The middle of a lamp is at x = +-.565, y = .775.
+  lens.customProgramCacheKey = () => 't2-head'; lens.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      vec2 lq = sink(.05) - vec2(.565, .775), lf = vec2(abs(vSpot.x), vSpot.y) - vec2(.565, .775); float rib = mix(ribs(lf.x, 105.), ribs(lf.x + .5 * lf.y, 48.), step(.035, abs(lf.y))), bowl = cup(lq, .09), bulb = exp(-dot(lq, lq) * 1900.); diffuseColor.rgb = vec3(.60, .62, .64) * bowl * (.45 + .7 * rib);`)
+    .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance *= (.18 + .5 * bowl * night + bulb * (5. + 4. * night)) * (.55 + .6 * rib);'); };
+  amber.customProgramCacheKey = () => 't2-amber'; amber.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= .55 + .75 * prisms(sink(.010), 62.);'); };
+  const lampRed = std({ color: 0x7a0508, roughness: .2, emissive: 0xff0805, emissiveIntensity: 1 }); lampRed.customProgramCacheKey = () => 't2-tail'; lampRed.onBeforeCompile = s => { s.uniforms.brakeGlow = glow; s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float brakeGlow;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n { vec2 tq = sink(.010), td = sink(.05); float inTail = .45 + .75 * prisms(tq, 62.), bulb = exp(-pow(length(td - vec2(.665, vSpot.y > .80 ? .86 : .753)) / .032, 2.)); diffuseColor.rgb *= .5 + inTail; totalEmissiveRadiance *= inTail * (.05 + .20 * night + bulb * (.45 + night) + brakeGlow * (1.1 + 4.5 * bulb)); }'); };
   for (const x of [-1, 1]) {
     for (const z of AXLES) { add(new THREE.CylinderGeometry(ARCH.r + .012, ARCH.r + .012, .36, 32, 1, true, -.18, Math.PI + .36).rotateZ(Math.PI / 2), well, x * .655, ARCH.y, z).castShadow = false; add(new THREE.CircleGeometry(ARCH.r + .012, 32, -.18, Math.PI + .36).rotateY(Math.PI / 2), well, x * .48, ARCH.y, z).castShadow = false; }
     // Headlights in chrome rings, indicators beside the grille, and tall tail lamps.
@@ -185,5 +191,5 @@ export function buildT2() {
     wheels.push({ pivot, spin });
   }
   merge(body, hull, lining, glass, helmPlace, ...body.children.filter(m => m.renderOrder > 2)); merge(helm); wheels.forEach(w => { merge(w.spin); merge(w.pivot, w.spin); });
-  return { car, body, wheels, glow, pipes, helm, eye: [.35, 1.50, 1.17] };
+  return finish({ car, body, wheels, glow, pipes, helm, eye: [.35, 1.50, 1.17] }, { id: 't2', axles: AXLES, flake: 0, bare: '0.', disc: 0, wipe: { up: true, at: 1.17, stretch: 1, x: [.40, -.26], reach: .44, from: 1.3 } });
 }

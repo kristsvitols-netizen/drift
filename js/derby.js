@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { surface, noiseTex } from './surfaces.js';
 import { Pile, rgb } from './city-mesh.js';
 import { buildTrees, trafficCones } from './city.js';
+import { SOIL } from './finish.js';
 import { clamp, lerp, rnd } from './maths.js';
 import { railBoards, logoLine, paint as picture, BLACK, COPPER, CREAM } from './brand.js';
 import { createDamage } from './damage.js';
@@ -147,7 +148,7 @@ export async function buildDerby(group, env) {
     update(dt) {
       boxes.draw(); const on = busy(), look = env.look();
       for (const b of bots) { const m = b.model; m.car.visible = on; if (!on) continue; m.car.position.set(b.x, 0, b.z); m.car.rotation.set(0, b.h, 0); m.body.rotation.z += (clamp(-b.v * .02 + b.r * b.u * .004, -.07, .07) - m.body.rotation.z) * Math.min(1, dt * 8); m.body.rotation.x += (clamp(-b.gas * .02, -.03, .03) - m.body.rotation.x) * Math.min(1, dt * 6);
-        b.wheel += b.u / env.cars[b.kind].wheel * dt; m.wheels.forEach((w, i) => { w.spin.rotation.x = b.wheel; if (i < 2) w.pivot.rotation.y = b.steer * .5; }); m.helm.rotation.z = -b.steer * 1.6; m.glow.value += ((b.gas < 0 && b.u > 1 ? 1 : 0) - m.glow.value) * Math.min(1, dt * 20);
+        b.wheel += b.u / env.cars[b.kind].wheel * dt; m.wheels.forEach((w, i) => { w.spin.rotation.x = b.wheel; if (i < 2) w.pivot.rotation.y = b.steer * .5; }); m.helm.rotation.z = -b.steer * 1.6; m.glow.value += ((b.gas < 0 && b.u > 1 ? 1 : 0) - m.glow.value) * Math.min(1, dt * 20); m.finish.update(dt, { brake: b.gas < 0 && b.u > 1 ? 1 : 0, speed: Math.abs(b.u), soil: .02 * Math.min(1, Math.abs(b.u) / 18), tint: SOIL.dust });
         if (look) for (const q of m.shiny) if (q.envMap !== look) { q.envMap = look; q.needsUpdate = true; }
         if (!(dt > 0)) continue; const s = Math.sin(b.h), c = Math.cos(b.h); b.fume += (b.out ? 26 : b.hp < 45 ? 9 : 0) * dt; while (b.fume > 1) { b.fume--; env.smoke.puff(b.x + s * 1.5 + (Math.random() - .5) * .6, .95, b.z + c * 1.5 + (Math.random() - .5) * .6, b.vx * .4, b.vz * .4, b.out ? .30 : .14); }
         if (Math.random() < (Math.abs(b.u) + b.slip * 2) * dt * 1.3) env.smoke.dust(b.x - s * 1.4 + (Math.random() - .5) * 1.4, .15, b.z - c * 1.4 + (Math.random() - .5) * 1.4, b.vx * .35, .8, b.vz * .35, .10 + Math.min(.14, b.slip * .02)); }
