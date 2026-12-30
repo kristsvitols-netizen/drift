@@ -43,6 +43,9 @@ export const MOODS = {
 };
 MOODS.dusk = { ...SUNSET, up: 9, side: 40, sun: 0xff8a6a, power: 3, warm: [.60, .56, .85], dim: [.85, .98, 1.3], hemi: [0x8f9ff0, 0x5a5068, 1], env: 1.15, haze: .0017, shafts: .7, expose: 1.4, shadows: [-.004, .001, .020], lights: [1.02, 1, .98], beams: 1.4, lamps: 1.5,
   fog: [[.17, .19, .36], [.72, .34, .34], [.50, .20, .10]], sky: [[.16, .19, .42], [.50, .27, .42], [.030, .060, .20], [.10, .10, .21], [.30, .15, .24], [.42, .27, .42], [1.5, .62, .48], [.90, .38, .22], [16, 8, 4.5], [.075, .075, .10]], more: [.50, .55, 0, .85] };
+// A clear blue evening for the start screen.
+MOODS.home = { ...MOODS.night, up: 34, side: 112, sun: 0xb9cdf5, power: 1.5, hemi: [0x6f93c8, 0x4a4038, .5], env: 1.25, haze: .0018, shafts: 0, expose: 1.3, beams: .35, lamps: 1.25,
+  fog: [[.115, .165, .225], [.15, .20, .26], [.02, .03, .04]], sky: [[.095, .145, .205], [.12, .17, .23], [.022, .040, .072], [.05, .075, .11], [.07, .10, .14], [.10, .135, .18], [.18, .22, .28], [.10, .13, .18], [4, 4.5, 5], [.05, .06, .08]], more: [.60, .55, 0, .6] };
 export const MOOD_OF = { city: 'sunset', forest: 'frost', lake: 'night', circuit: 'day', ring: 'sunset', cauldron: 'mist', jumps: 'dusk' };
 export function setMood(name) {
   const m = MOODS[name] ?? SUNSET, a = m.up * Math.PI / 180, b = m.side * Math.PI / 180; SUN.set(Math.cos(a) * Math.cos(b), Math.sin(a), Math.cos(a) * Math.sin(b));

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { createGraphics } from './graphics.js';
 import { createSky, MOOD_OF } from './sky.js';
-import { createGroundMaterial, createPavementMaterial, puddleAt } from './surfaces.js';
+import { createGroundMaterial, createPavementMaterial, puddleAt, setWet } from './surfaces.js';
 import { createSmoke, createSkids } from './effects.js';
 import { buildCity, SPAWN } from './city.js';
 import { groundY as groundAt } from './city-plan.js';
@@ -15,6 +15,7 @@ import { createReflections } from './reflections.js';
 import { createFlames } from './flames.js';
 import { createSound } from './sound.js';
 import { createFlow } from './flow.js';
+import { buildRoastery, HOME } from './roastery.js';
 import { createCar, step, CAR, DEFAULT_TUNE, useSpec } from './physics.js';
 
 const $ = id => document.getElementById(id), DEG = 180 / Math.PI;
@@ -54,6 +55,15 @@ const MAPS = {
   cauldron: { name: 'Raganas katls', build: group => circuit(group, 'cauldron') },
   jumps: { name: 'Jump park', build: group => circuit(group, 'jumps') },
 };
+// The start screen has a place of its own: the car in front of the roastery. The chosen map is loaded meanwhile, but not shown.
+const home = new THREE.Group(); home.userData.lamps = buildRoastery(home).lamps; scene.add(home);
+function scenery() {
+  home.visible = !started; for (const o of scene.children) if (o.isPoints || o.isMesh && o.userData.ground) o.visible = started;       // smoke and tyre marks stay on the map
+  for (const m of Object.values(MAPS)) if (m.group) m.group.visible = started && m.made === city;
+  lamps.splice(0, Infinity, ...(started ? city?.lamps ?? [] : home.userData.lamps)); graphics.useMood(started ? MOOD_OF[mapId] : 'home'); graphics.refresh();
+  if (started) { if (city) { city.update?.(0, car.x, car.z); model.car.position.set(car.x, city.groundY(car.x, car.z), car.z); model.car.rotation.set(0, car.h, 0); } } else { const { x, z, h } = HOME.car; model.car.position.set(x, 0, z); model.car.rotation.set(0, h, 0); model.body.rotation.set(0, 0, 0); model.body.position.y = CARS[carId].bodyY; }
+  setWet(!started); reflections.now();                 // the car must be in its new place first, or its paint mirrors the wrong spot
+}
 let city = null, cones = [], coneMesh = null, tall = [], laps = null, line = null, mapId = null, mapBusy = false;   // `city` is whichever map is showing
 async function useMap(id) {
   if (mapBusy || id === mapId || !MAPS[id]) return;
@@ -70,10 +80,13 @@ async function useMap(id) {
         M.guide = dt => { const q = line.guide(dt, Math.hypot(car.u, car.v)); q.y = M.made.track.roadY?.(M.made.track.locate(q.x, q.z).s) ?? 0; return q; };
       }
     }
-    for (const m of Object.values(MAPS)) if (m.group) m.group.visible = m === M;
-    laps?.stop(); mapId = id; city = M.made; ({ cones, coneMesh } = city); tall = M.tall; line = M.line ?? null; takeLaps(); showAids(); sound?.place(id); lamps.splice(0, Infinity, ...city.lamps); mapImage = null; $('map').setAttribute('aria-label', M.name + ' map');
-    skids.clear(); skids.tint(city.snow ? 0x37465a : 0x0a0a0c); graphics.useMood(MOOD_OF[id]); graphics.refresh(); reset(true); $('lap').hidden = !laps; showLap(true);
-    city.update?.(0, car.x, car.z); model.car.position.set(car.x, city.groundY(car.x, car.z), car.z); reflections.now();   // the car must be in its new place first, or its paint mirrors the wrong spot
+    laps?.stop(); mapId = id; city = M.made; ({ cones, coneMesh } = city); tall = M.tall; line = M.line ?? null; takeLaps(); showAids(); sound?.place(id); mapImage = null; $('map').setAttribute('aria-label', M.name + ' map');
+    skids.clear(); skids.tint(city.snow ? 0x37465a : 0x0a0a0c); reset(true); $('lap').hidden = !laps; showLap(true);
+    if (!started && !M.warm) {                         // one unseen frame of the new map, so that Drive starts without a stutter
+      M.warm = started = true; scenery(); camera.position.set(car.x - Math.sin(car.h) * 6, model.car.position.y + 2, car.z - Math.cos(car.h) * 6); camera.lookAt(car.x, model.car.position.y + 1, car.z);
+      graphics.render(0, { car, carObject: model.car, box: CARS[carId].box, lights: 1 }); started = false;
+    }
+    scenery(); if (!started) drawHome(0);
     $('note').classList.remove('on');
     try { localStorage.setItem('drift-map', id); } catch { /* storage is optional */ }
   } catch (e) { console.error(e); note(`${M.name} could not load. Check the connection and try again.`, 5000); } finally {
@@ -88,7 +101,7 @@ function takeLaps() {
 }
 function useCar(id) {
   if (id === carId || !CARS[id] || mapBusy) return; together.cancel(); const here = model.car.position.clone(); laps?.stop(); takeCar(id); model.car.position.copy(here);
-  if (city) { takeLaps(); showAids(); reset(true); showLap(true); lift.y = city.groundY(car.x, car.z); model.car.position.set(car.x, lift.y, car.z); model.car.rotation.set(0, car.h, 0); reflections.now(); }
+  if (city) { takeLaps(); showAids(); reset(true); showLap(true); lift.y = city.groundY(car.x, car.z); scenery(); }
   if (started) note(CARS[id].name); try { localStorage.setItem('drift-car', id); } catch { /* storage is optional */ }
 }
 // On an upright phone the page is turned a quarter by the style sheet, so the size comes from the page and not from the window.
@@ -417,6 +430,7 @@ function clearBack(dx, dz, want) {
     for (const [o, d, lo, hi] of [[car.x, dx, b.x0, b.x1], [car.z, dz, b.z0, b.z1]]) { if (Math.abs(d) < 1e-6) { if (o < lo || o > hi) near = Infinity; continue; } const p = (lo - o) / d, q = (hi - o) / d; near = Math.max(near, Math.min(p, q)); far = Math.min(far, Math.max(p, q)); }
     if (near < far) want = Math.min(want, Math.max(2.6, near - 0.6));
   }
+  if (city.tight) while (want > 2.6 && city.outside(car.x + dx * want, car.z + dz * want) > -.35) want -= .3;   // houses that stand at an angle
   return want;
 }
 let look = 0; const lift = { y: 0, pitch: 0, roll: 0, bump: 0, cam: 0, snow: 0, high: 0 }, map = $('map').getContext('2d'); let camBack = 6, mapInfo = null, mapImage = null;
@@ -430,6 +444,14 @@ function drawMap() {
 }
 function lapEvent(e) { if (e && flow.over) return; if (!together.racing && (e === 'best' || e === 'lap')) sound?.cheer(nearCrowd() * (e === 'best' ? 1 : .5)); if (!together.racing && flow.lap(e, laps.last)) return; if (together.racing) { if (e === 'best' || e === 'lap') sound?.lap(e === 'best'); together.lap(e); return; } if (e === 'best' || e === 'lap') sound?.lap(e === 'best'); if (e === 'best') note(`Best lap ${clockText(laps.best)}`, 3500); else if (e === 'lap') note(`Lap ${clockText(laps.last)}, ${(laps.last - laps.best).toFixed(2)} s behind your best`, 3500); else if (e === 'start') note(!laps.on ? 'Lap started' : laps.best ? 'Chase your best lap' : 'Lap started. Follow the ghost car', 2200); }
 function showLap(force) { if (!laps) return; if (force) shown.lap = shown.best = null; text('lap-time', laps.time === null ? '0:00.00' : clockText(laps.time)); const d = laps.gain; text('lap-gain', d === null ? '' : `${d < 0 ? '−' : '+'}${Math.abs(d).toFixed(1)}`); $('lap-gain').classList.toggle('slow', d > 0); text('lap-best', laps.best ? 'Best ' + clockText(laps.best) : 'Cross the line to start a lap'); }
+// The start screen: the camera sways a little, the car stands still with its lights on.
+function drawHome(dt) {
+  look += calmMotion ? 0 : dt; const [ex, ey, ez] = HOME.eye, a = Math.sin(look * .13) * .9, wide = camera.aspect > 1.1, c = HOME.car;
+  if (Math.abs(camera.fov - 56) > .02) { camera.fov = 56; camera.updateProjectionMatrix(); }
+  if (wide) { camera.position.set(ex + a, ey + Math.sin(look * .09) * .12, ez); camera.lookAt(HOME.look[0] + a * .3, HOME.look[1], HOME.look[2]); } else { camera.position.set(c.x - 1 + a, 1.6, c.z + 8.5); camera.lookAt(c.x, 2.6, c.z); }
+  model.glow.value += -model.glow.value * Math.min(1, dt * 9); model.update?.(dt); together.update(dt, () => {}); for (const o of together.others) if (o.model) o.model.car.visible = false;
+  reflections.update(); graphics.render(dt, { car: { h: c.h }, carObject: model.car, box: CARS[carId].box, lights: 1 });
+}
 function draw(dt, input) {
   const ease = k => 1 - Math.exp(-k * dt), t = CAR.track / 2;
   const [fl, fr, rl, rr] = [[t, CAR.a], [-t, CAR.a], [t, -CAR.b], [-t, -CAR.b]].map(([l, f]) => city.groundY(...world(l, f)));
@@ -511,7 +533,7 @@ function frame(now) {
   easeLoad(now - last); readPad();
   const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
   const still = flow.screen === 'pause' && !shared();
-  if (!paused && city && !mapBusy) { if (still) { if (++idle % 6 === 0) draw(0, ZERO); } else { const input = inputNow(); clock += dt; if (started) advance(dt, input); effects(dt, input); draw(dt, input); } }
+  if (!paused && city && !mapBusy) { if (still) { if (++idle % 6 === 0) draw(0, ZERO); } else if (!started) drawHome(dt); else { const input = inputNow(); clock += dt; if (started) advance(dt, input); effects(dt, input); draw(dt, input); } }
   requestAnimationFrame(frame);
 }
 const together = createTogether({
@@ -521,10 +543,10 @@ const together = createTogether({
   // Everybody in their own painted box behind the line.
   line() { flow.race(); if (!started) wake(); reset(true); },
 });
-function wake() { started = true; sound?.start(); quiet(); }
+function wake() { const was = started; started = true; if (!was) scenery(); sound?.start(); quiet(); }
 const flow = createFlow({ cars: CARS, maps: MAPS, clock: clockText, note, useMap, useCar, sound: () => sound, together: () => together, fill: fillScreen, get carId() { return carId; }, get mapId() { return mapId; }, get busy() { return mapBusy; },
   begin() { together.cancel(); wake(); reset(true); showLap(true); },
-  leave() { together.cancel(); started = false; releaseAll(); reset(true); quiet(); } });
+  leave() { together.cancel(); started = false; releaseAll(); reset(true); scenery(); quiet(); } });
 { // The rev counter is an arc from lower left to lower right.
   const at = (f, r) => { const a = (140 + 260 * f) * Math.PI / 180; return `${(108 + Math.cos(a) * r).toFixed(1)} ${(94 + Math.sin(a) * r).toFixed(1)}`; }, arc = (a, b, r) => `M${at(a, r)}A${r} ${r} 0 ${b - a > .69 ? 1 : 0} 1 ${at(b, r)}`, [track, red, rev, ticks] = $('dash').querySelectorAll('path');
   track.setAttribute('d', arc(0, 1, 84)); rev.setAttribute('d', arc(0, 1, 84)); red.setAttribute('d', arc(6100 / 7000, 1, 84)); ticks.setAttribute('d', Array.from({ length: 8 }, (_, i) => `M${at(i / 7, 74)}L${at(i / 7, 67)}`).join(''));
