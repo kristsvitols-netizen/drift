@@ -5,7 +5,7 @@ const root = path.resolve(import.meta.dirname, '..'), dir = fs.mkdtempSync(path.
 fs.cpSync(path.join(root, 'js'), path.join(dir, 'js'), { recursive: true }); fs.copyFileSync(path.join(root, 'package.json'), path.join(dir, 'package.json'));
 const file = path.join(dir, 'js/racing-line.js'); fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace("import * as THREE from 'three';", '').split('// ---------- Drawing')[0]);
 const load = f => import(pathToFileURL(path.join(dir, 'js', f)).href), { planLine, SKILL } = await load('racing-line.js'), out = {};
-for (const id of ['forest', 'lake', 'circuit', 'ring', 'cauldron']) {
+for (const id of ['forest', 'lake', 'circuit', 'ring', 'cauldron', 'jumps']) {
   const plan = await load(id + '-plan.js'), t = plan.default ?? plan, knots = (await load(`line-${id}.js`)).default, n = 90, p = Array.from({ length: n }, (_, i) => t.pathAt(i / n * t.LEN));
   const xs = p.map(q => q[0]), zs = p.map(q => q[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs), k = Math.min(108 / (x1 - x0), 62 / (z1 - z0)), at = ([x, z]) => `${(60 + (x - (x0 + x1) / 2) * k).toFixed(1)} ${(36 + (z - (z0 + z1) / 2) * k).toFixed(1)}`;
   const [a, b] = [5, -5].map(d => t.beside(t.START, d / k));

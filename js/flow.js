@@ -4,7 +4,7 @@ import INFO from './maps-info.js';
 const $ = id => document.getElementById(id), clamp = (x, a, b) => Math.min(b, Math.max(a, x)), num = n => Math.round(n).toLocaleString('en-US').replace(/,/g, ' ');
 const MEDALS = ['', 'bronze', 'silver', 'gold'], RUN = 90;
 // The colours of each map's card: sky above, sky at the horizon, ground.
-const LOOKS = { city: ['#4b3a68', '#e08a5c', '#3a2b3f'], forest: ['#4a78bd', '#c6d8ee', '#8fa6c4'], lake: ['#0c1b3c', '#1f9d7c', '#23386b'], circuit: ['#3f7fd0', '#a9cdf0', '#5b7a45'], ring: ['#7a4a72', '#ffab5e', '#5a4a2c'], cauldron: ['#7d93a3', '#e3d6b4', '#5f7156'] };
+const LOOKS = { city: ['#4b3a68', '#e08a5c', '#3a2b3f'], forest: ['#4a78bd', '#c6d8ee', '#8fa6c4'], lake: ['#0c1b3c', '#1f9d7c', '#23386b'], circuit: ['#3f7fd0', '#a9cdf0', '#5b7a45'], ring: ['#7a4a72', '#ffab5e', '#5a4a2c'], cauldron: ['#7d93a3', '#e3d6b4', '#5f7156'], jumps: ['#1d2a66', '#e0705f', '#3a3350'] };
 const CITY = { path: 'M38 8H112M38 24H112M38 40H112M44 3V45M64 3V45M86 3V45M106 3V45', start: '' };
 const MODES = {
   free: { name: 'Free drive', about: () => 'No clock and no end. Slide, explore, learn the map.' },
@@ -99,12 +99,18 @@ export function createFlow(game) {
   function clearSlide() { points = held = grace = lost = 0; times = 1; $('drift').className = ''; }
   const word = v => v >= 6000 ? 'Unreal slide' : v >= 2500 ? 'Huge slide' : v >= 1000 ? 'Great slide' : 'Nice slide';
   function bank() { const v = points * times; if (v >= 60) { total += v; if (round) round.top = Math.max(round.top, v); if (v >= 300) game.note(`${word(v)} +${num(v)}`, 1800); } clearSlide(); }
+  // A landing. The longest flight on each map is kept, and in the air the slide's multiplier waits. True for a new record.
+  function jump(seconds, metres) {
+    const id = game.mapId, was = store('drift-jump-' + key(id)), far = Math.round(metres), record = far >= 15 && (!Number.isFinite(was) || far > was); if (record) store('drift-jump-' + key(id), far);
+    const counts = round && !round.over && round.mode === 'drift' && !(lost > 0) ? 350 * seconds : 0; if (counts) { points += counts; grace = GRACE; }
+    game.note(`Jump: ${far} m in ${seconds.toFixed(1)} s${counts ? `, +${num(counts * times)}` : ''}${record && Number.isFinite(was) ? '. Your longest here' : ''}`, 2600); return record;
+  }
   // Called when the car hits something; metres a second.
   function crash(v) { if (points * times < 60 || v < 3.2) return; lost = 1.1; points *= times; times = 1; held = grace = 0; $('drift').className = 'on lost'; put('points', num(points)); put('angle', 'Crashed'); points = 0; }
-  function slide(dt, { angle, speed, ground }) {
+  function slide(dt, { angle, speed, ground, air }) {
     if (lost > 0) { lost -= dt; if (lost <= 0) clearSlide(); return; }
     const on = ground && angle >= 12 && speed > 5;
-    if (on) { points += Math.min(angle, 60) * Math.min(speed, 40) * .32 * dt; held += dt; times = Math.min(5, 1 + Math.floor(held / 1.8)); grace = GRACE; } else if (grace > 0 && (grace -= dt) <= 0) return bank();
+    if (on) { points += Math.min(angle, 60) * Math.min(speed, 40) * .32 * dt; held += dt; times = Math.min(5, 1 + Math.floor(held / 1.8)); grace = GRACE; } else if (!air && grace > 0 && (grace -= dt) <= 0) return bank();
     const seen = points * times > 25; $('drift').className = seen ? 'on' : ''; if (!seen) return;
     put('points', num(Math.floor(points / 10) * 10)); put('times', times > 1 ? `×${times}` : ''); put('angle', on ? `${Math.round(angle)}°` : ' '); const k = clamp(grace / GRACE, 0, 1).toFixed(2); if (shown.grace !== k) { shown.grace = k; $('grace').firstElementChild.style.transform = `scaleX(${k})`; }
   }
@@ -129,7 +135,7 @@ export function createFlow(game) {
   $('duo-btn').addEventListener('click', () => side('duo')); $('two').addEventListener('click', () => { game.fill(); drive(); side('duo'); game.together().join(); });
 
   return {
-    begin, drive, menu, pause, lap, crash, update, cards, side, refocus, get screen() { return screen; }, get mode() { return mode; }, setMode, get round() { return round; }, get total() { return total; }, get openSide() { return openSide(); },
+    begin, drive, menu, pause, lap, crash, jump, update, cards, side, refocus, get screen() { return screen; }, get mode() { return mode; }, setMode, get round() { return round; }, get total() { return total; }, get openSide() { return openSide(); },
     get held() { return waiting(); }, get over() { return screen === 'result'; },
     // The map is ready; Drive may have been pressed while it was loading.
     ready() { cards(); if (wantGo) begin(); },

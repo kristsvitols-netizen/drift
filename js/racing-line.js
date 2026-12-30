@@ -9,6 +9,8 @@ export const SKILL = {
   ring: () => ({ grip: () => 8.2, brake: () => 6.9, launch: 6 }),
   // Slower over the ramp: about 90 km/h is enough for a long jump and still lands on the road.
   cauldron: track => ({ grip: s => track.onRamp(s, 4) ? 6 : 8, brake: () => 6.5, launch: 6 }),
+  // In the air a car can't brake, so the braking has to be done before the ramp or after the landing.
+  jumps: track => ({ grip: s => track.onRamp(s, 4) || track.inFlight(s) ? 5.5 : 8, brake: s => track.inFlight(s) ? .4 : 6.5, launch: 6 }),
   lake: () => ({ grip: () => 3, brake: () => 2.7, launch: 3, power: 60 }),
   forest: track => { const ice = s => track.onIce(...track.pathAt(s)); return { grip: s => 5.6 - 2 * ice(s), brake: s => 5 - 1.8 * ice(s), launch: 3.8, power: 72 }; },
 };

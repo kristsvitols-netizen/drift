@@ -19,7 +19,7 @@ async function recording(name) {
 const LEVEL = { engine: 0.95, pops: 2.1, squeal: 0.5, scrub: 0.3, road: 0.45, wind: 0.22, spray: 0.35, whine: 0.075, starter: 0.5, hit: 1, cone: 0.6, light: 0.6, crash: 0.85, smash: 1, soft: 0.95, click: 0.22,
   snow: 0.62, gravel: 0.75, grass: 0.4, kerb: 0.8, scrape: 0.55, ratchet: 0.2, breeze: 0.12, town: 0.12, crowd: 0.3, cheer: 0.55, bird: 0.07, chime: 0.22 };
 // How much echo each map gives back, and what you hear when standing still.
-const PLACES = { city: { echo: 0.5, air: 'town' }, forest: { echo: 0.15, air: 'breeze' }, lake: { echo: 0.1, air: 'breeze' }, circuit: { echo: 0.24, air: 'breeze' }, ring: { echo: 0.24, air: 'breeze' }, cauldron: { echo: 0.2, air: 'breeze' } };
+const PLACES = { city: { echo: 0.5, air: 'town' }, forest: { echo: 0.15, air: 'breeze' }, lake: { echo: 0.1, air: 'breeze' }, circuit: { echo: 0.24, air: 'breeze' }, ring: { echo: 0.24, air: 'breeze' }, cauldron: { echo: 0.2, air: 'breeze' }, jumps: { echo: 0.24, air: 'breeze' } };
 
 // `context` is only for tests: an OfflineAudioContext to render into.
 export function createSound({ onPop = () => {}, context = null } = {}) {
