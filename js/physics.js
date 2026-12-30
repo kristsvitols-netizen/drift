@@ -53,6 +53,7 @@ export function createCar(x = 0, z = 0, h = 0) {
 }
 
 // tune.surface scales the grip of all four tyres: 1 on tarmac, less on snow and ice, almost 0 in the air.
+// tune.calm: how strongly rotation is damped; 1 when left out.
 // input: { steer: -1..1 (positive = left), gas: 0..1, brake: 0..1, hand: bool, clutch: bool }
 export function step(c, input, dt, tune = DEFAULT_TUNE) {
   const P = CAR, L = P.a + P.b, speed = Math.hypot(c.u, c.v);
@@ -150,7 +151,7 @@ export function step(c, input, dt, tune = DEFAULT_TUNE) {
 
   const beta = speed > 2 ? Math.atan2(c.v, Math.abs(c.u)) : 0;
   let turn = P.a * (latF * cs + fxF * sn) - P.b * fyR;
-  turn -= c.r * P.calm * (0.4 + 0.7 * tune.help);                  // calm the rotation a little
+  turn -= c.r * P.calm * (tune.calm ?? 1) * (0.4 + 0.7 * tune.help);                  // calm the rotation a little
   const over = Math.abs(beta) - P.catchAt * DEG;                       // help catch a spin
   if (over > 0 && c.u > 0) turn += Math.sign(beta) * over * P.catchPull * tune.help * clamp(speed / 8, 0, 1);
 

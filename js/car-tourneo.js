@@ -82,22 +82,25 @@ const DETAIL = `
     float l = smax(smax(ax - .60, y - .43, .04), .25 - y, .04), f = smax(smax(abs(ax - .74) - .085, y - .50, .04), .33 - y, .04); trimM = max(trimM, max(aa(l), aa(f)));
     float e = smax(smax(.585 - .25 * (y - .80) - ax, y - .925 + .05 * (.8 - ax), .03), .775 + .10 * max(ax - .6, 0.) - y, .03); e = max(e, 1.72 - zz); head = aa(e); eyesD = e; trimM = max(trimM, aa(e - .008)); }
 `;
-function shellMaterial(color, glow, part) {
+// `gate` is for the copy of the shell that shows only the tailgate; the rest of the car leaves it out while `hole` is 1.
+function shellMaterial(color, glow, part, hole, gate = 0) {
   const m = part === 'glass' ? new THREE.MeshPhysicalMaterial({ color: 0x020304, roughness: .03, envMapIntensity: 1.5, clearcoat: 1, clearcoatRoughness: .02, transparent: true, depthWrite: false })
     : part === 'lining' ? new THREE.MeshPhysicalMaterial({ color: 0x17181b, roughness: .95, side: THREE.BackSide }) : new THREE.MeshPhysicalMaterial({ color, envMapIntensity: 2.2, metalness: .35, roughness: .3, clearcoat: 1, clearcoatRoughness: .03 });
-  const PART = { paint: 0, glass: 1, lining: 2 }[part]; m.customProgramCacheKey = () => 'tourneo-' + part;
+  const PART = { paint: 0, glass: 1, lining: 2 }[part]; m.customProgramCacheKey = () => 'tourneo-' + part + gate;
   m.onBeforeCompile = s => {
-    s.uniforms.brakeGlow = glow;
+    s.uniforms.brakeGlow = glow; s.uniforms.hole = hole;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 info, rest; varying vec3 vI, vP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvI = info; vP = rest;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#define PART ${PART}
+#define GATE ${gate}
 #include <common>
-      varying vec3 vI, vP; uniform float brakeGlow;
+      varying vec3 vI, vP; uniform float brakeGlow, hole;
       float aa(float d){ float w = fwidth(d) * .75 + 1e-5; return 1. - smoothstep(-w, w, d); }
       float line(float d, float w){ float f = max(fwidth(d), 1e-5); return (1. - smoothstep(w, w + f * 1.2, abs(d))) * min(1., w * 2.5 / f); }
       #define cut(D, W, K) { float d_ = D, f_ = max(fwidth(d_), 1e-5), w_ = W * .5, k_ = K; gap = max(gap, k_ * (1. - smoothstep(max(w_ - f_ * .5, 0.), max(w_, f_ * .25) + f_ * .5, abs(d_))) * min(1., W * 3.2 / f_)); ink = max(ink, k_ * .35 * exp(-pow(d_ / .009, 2.))); }
       float smax(float a, float b, float k){ float h = max(k - abs(a - b), 0.); return max(a, b) + h * h / (4. * k); }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
       float lampD = 1., eyesD = 1., mouthD = 1., bars = 0.; ${DETAIL}
+      if (GATE == 1 || hole > .5) { bool door = zz < -1.98 && y < 1.72 && smax(ax - mix(.80, .728, smoothstep(.84, .90, y)), .50 - y, .04) < 0.; if (door != (GATE == 1)) discard; }
       if (PART == 1 ? glassM < .5 : glassM > .5) discard;
       trimM *= 1. - max(glassM, max(head, tail)); gap *= 1. - max(head, tail); if (PART > 0) { trimM = gap = ink = head = tail = bars = chromeM = 0.; }
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.011, .012, .013), trimM); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.10, .105, .11), bars);
@@ -124,11 +127,11 @@ function shellMaterial(color, glow, part) {
 }
 
 export function buildTourneo() {
-  const car = new THREE.Group(), body = new THREE.Group(), glow = { value: 0 }, COLOR = 0x050608; car.add(body); car.userData.lamps = [.7, .85, 2.16];
+  const car = new THREE.Group(), body = new THREE.Group(), glow = { value: 0 }, hole = { value: 0 }, COLOR = 0x050608; car.add(body); car.userData.lamps = [.7, .85, 2.16];
   const std = o => new THREE.MeshStandardMaterial(o), paint = new THREE.MeshPhysicalMaterial({ color: COLOR, envMapIntensity: 2.2, metalness: .35, roughness: .3, clearcoat: 1, clearcoatRoughness: .03 });
   const trim = std({ color: 0x0d0e10, roughness: .6 }), well = std({ color: 0x050506, roughness: 1, side: THREE.DoubleSide }), chrome = std({ color: 0xdfe2e6, metalness: 1, roughness: .12, side: THREE.DoubleSide }), silver = std({ color: 0xaeb2b8, metalness: .9, roughness: .35 }), steel = std({ color: 0x8b8f96, metalness: 1, roughness: .32, side: THREE.DoubleSide });
   const add = (geo, mat, x = 0, y = 0, z = 0, parent = body) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; parent.add(m); return m; }, box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
-  const skin = shell(), hull = add(skin, shellMaterial(COLOR, glow, 'paint')), lining = add(skin, shellMaterial(COLOR, glow, 'lining')), glass = add(above(skin, .9), shellMaterial(COLOR, glow, 'glass')); hull.material.shadowSide = THREE.DoubleSide; lining.castShadow = glass.castShadow = false; lining.userData.inner = glass.userData.inner = true; glass.renderOrder = 2;
+  const skin = shell(), hull = add(skin, shellMaterial(COLOR, glow, 'paint', hole)), lining = add(skin, shellMaterial(COLOR, glow, 'lining', hole)), glass = add(above(skin, .9), shellMaterial(COLOR, glow, 'glass', hole)); hull.material.shadowSide = THREE.DoubleSide; lining.castShadow = glass.castShadow = false; lining.userData.inner = glass.userData.inner = true; glass.renderOrder = 2;
 
   for (const x of [-1, 1]) {
     for (const z of AXLES) { add(new THREE.CylinderGeometry(ARCH.r + .012, ARCH.r + .012, .38, 36, 1, true, -.18, Math.PI + .36).rotateZ(Math.PI / 2), well, x * .71, ARCH.y, z).castShadow = false; add(new THREE.CircleGeometry(ARCH.r + .012, 36, -.18, Math.PI + .36).rotateY(Math.PI / 2), well, x * .53, ARCH.y, z).castShadow = false; }
@@ -138,14 +141,17 @@ export function buildTourneo() {
     for (const z of [.16, -.13]) add(new THREE.CapsuleGeometry(.014, .15, 6, 12).rotateX(Math.PI / 2), paint, x * (sideX(z, .97) + .014), .97, z).scale.y = 1.3;
     const pts = []; for (let i = 0; i <= 20; i++) { const z = .12 - 2.0 * i / 20, e = Math.min(1, Math.min(i, 20 - i) / 2); pts.push(new THREE.Vector3(x * .7, top(z) - .02 + .062 * e, z)); } add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 40, .016, 8), silver); for (const z of [-.05, -.85, -1.7]) add(box(.03, .06, .08), silver, x * .7, top(z) + .008, z);
   }
+  // The tailgate: a second copy of the shell on a hinge below the roof. It is only drawn while it is open.
+  const HINGE = [0, 1.72, backZ(0, 1.72) + .03], gate = new THREE.Group(), door = (geo, mat, x = 0, y = 0, z = 0) => add(geo, mat, x, y - HINGE[1], z - HINGE[2], gate); gate.position.set(...HINGE); body.add(gate);
+  const panels = [['paint', skin], ['lining', skin], ['glass', glass.geometry]].map(([part, g]) => { const m = door(g, shellMaterial(COLOR, glow, part, hole, 1)); m.castShadow = part === 'paint'; m.visible = false; if (part === 'glass') m.renderOrder = 2; return m; });
   // Blue oval badges, number plates, wipers, rear spoiler and the high brake lamp.
   const pic = (w, h, f) => { const c = document.createElement('canvas'); c.width = w; c.height = h; f(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
   const oval = std({ map: pic(256, 110, (g, w, h) => { const e = (r, c) => { g.fillStyle = c; g.beginPath(); g.ellipse(w / 2, h / 2, w / 2 - r, h / 2 - r, 0, 0, 7); g.fill(); }; e(0, '#d9dde2'); e(5, '#0d2f7a'); e(10, '#d9dde2'); e(13, '#0d2f7a'); g.fillStyle = '#eef1f5'; g.font = 'italic 700 62px "Brush Script MT", "Segoe Script", Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('Ford', w / 2, h / 2 + 3); }), alphaTest: .5, transparent: true, roughness: .25 });
-  { const b = add(new THREE.PlaneGeometry(.205, .088), oval, 0, .75, frontZ(0, .75) + .016); b.rotation.x = -.12; const r = add(new THREE.PlaneGeometry(.17, .073), oval, 0, 1.04, backZ(0, 1.04) - .008); r.rotation.y = Math.PI; }
+  { const b = add(new THREE.PlaneGeometry(.205, .088), oval, 0, .75, frontZ(0, .75) + .016); b.rotation.x = -.12; const r = door(new THREE.PlaneGeometry(.17, .073), oval, 0, 1.04, backZ(0, 1.04) - .008); r.rotation.y = Math.PI; }
   const plate = std({ map: pic(512, 112, (g) => { g.fillStyle = '#f4f4ef'; g.fillRect(0, 0, 512, 112); g.fillStyle = '#1a4fa8'; g.fillRect(0, 0, 44, 112); g.strokeStyle = '#111'; g.lineWidth = 5; g.strokeRect(3, 3, 506, 106); g.fillStyle = '#111'; g.font = '700 88px "Arial Narrow", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('RB 2025', 280, 60); }), roughness: .45 });
-  add(new THREE.PlaneGeometry(.52, .112), plate, 0, .475, frontZ(0, .475) + .008); add(new THREE.PlaneGeometry(.52, .112), plate, 0, .74, backZ(0, .74) - .01).rotation.y = Math.PI; add(box(.62, .028, .035), paint, 0, .835, backZ(0, .83) - .01);
+  add(new THREE.PlaneGeometry(.52, .112), plate, 0, .475, frontZ(0, .475) + .008); door(new THREE.PlaneGeometry(.52, .112), plate, 0, .74, backZ(0, .74) - .01).rotation.y = Math.PI; door(box(.62, .028, .035), paint, 0, .835, backZ(0, .83) - .01);
   for (const x of [.34, -.3]) add(box(.62, .01, .016), trim, x, 1.175, 1.17).rotation.set(.55, .05, .03);
-  add(box(1.3, .035, .17), paint, 0, 1.775, backZ(0, 1.76) + .02).rotation.x = -.04; add(box(.34, .014, .012), std({ color: 0x7a0a0c, emissive: 0xff1408, emissiveIntensity: .6 }), 0, 1.757, backZ(0, 1.76) - .066); add(box(.4, .01, .014), trim, .12, 1.2, backZ(0, 1.2) - .012).rotation.z = .06;
+  add(box(1.3, .035, .17), paint, 0, 1.775, backZ(0, 1.76) + .02).rotation.x = -.04; add(box(.34, .014, .012), std({ color: 0x7a0a0c, emissive: 0xff1408, emissiveIntensity: .6 }), 0, 1.757, backZ(0, 1.76) - .066); door(box(.4, .01, .014), trim, .12, 1.2, backZ(0, 1.2) - .012).rotation.z = .06;
   for (const x of [-1, 1]) add(box(.13, .03, .008), std({ color: 0x8c0c10, emissive: 0x500000, emissiveIntensity: .4 }), x * .7, .46, backZ(.7, .46) - .004);
   // Seats, dashboard and driver behind the glass.
   let helm;
@@ -154,6 +160,9 @@ export function buildTourneo() {
     for (const z of [.12, -.8]) for (const x of [-.4, .4]) { add(box(.5, .16, .5), cloth, x, .68, z); add(box(.5, .62, .14), cloth, x, 1.02, z - .3).rotation.x = -.16; add(box(.26, .16, .09), cloth, x, 1.42, z - .37); }
     add(new THREE.CapsuleGeometry(.17, .32, 6, 14), shirt, .4, 1.05, -.02); add(new THREE.SphereGeometry(.105, 20, 14), skinTone, .4, 1.43, 0); add(new THREE.SphereGeometry(.112, 20, 8, 0, 6.3, 0, 1.45), hat, .4, 1.45, 0); add(box(.15, .012, .12), hat, .4, 1.468, .13);
     const place = new THREE.Group(); helm = new THREE.Group(); body.add(place); place.add(helm); place.position.set(.4, 1.08, .58); place.rotation.x = .5; add(new THREE.TorusGeometry(.18, .014, 10, 32), plastic, 0, 0, 0, helm); add(new THREE.CylinderGeometry(.055, .06, .03, 24).rotateX(Math.PI / 2), plastic, 0, 0, .01, helm); for (const a of [Math.PI, 1.4, -1.4]) add(box(.03, .15, .012), plastic, Math.sin(a) * .1, Math.cos(a) * .1, .006, helm).rotation.z = -a; for (const k of [-1, 1]) { const a = new THREE.Vector3(.4 + k * .2, 1.2, 0), b = new THREE.Vector3(.4 + k * .16, 1.12, .55), arm = add(new THREE.CapsuleGeometry(.042, a.distanceTo(b), 6, 10), shirt); arm.position.copy(a).lerp(b, .5); arm.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()); } }
+  // Boxes of coffee in the back.
+  { const side = std({ roughness: .9, map: pic(256, 180, (g, w, h) => { g.fillStyle = '#b98a5a'; g.fillRect(0, 0, w, h); g.fillStyle = '#d9b88a'; g.fillRect(0, h * .44, w, h * .1); logoStack(g, w * .5, h * .5, h * .8, '#1a1210', '#1a1210'); }) });
+    for (const [x, y, z, a] of [[-.36, .62, -1.78, .05], [.33, .62, -1.74, -.08], [-.05, .98, -1.76, .12]]) add(box(.56, .36, .42), side, x, y, z).rotation.y = a; }
   // One tail pipe, for the flames.
   const pipes = []; { const x = .5, z = backZ(x, .3) - .01; add(new THREE.LatheGeometry([[.03, -.08], [.03, .08], [.036, .085], [.04, .08], [.04, -.08]].map(p => new THREE.Vector2(...p)), 28).rotateX(-Math.PI / 2), chrome, x, .27, z); add(new THREE.CircleGeometry(.03, 20).rotateY(Math.PI), well, x, .27, z - .02); pipes.push(new THREE.Vector3(x, .27, z - .1)); }
 
@@ -163,7 +172,7 @@ export function buildTourneo() {
     stick(-1.0, 1.405, 1.72, .36, (g, w, h) => logoLine(g, w / 2, h / 2, h * .92, COPPER, '#ffffff'), 2048);
     stick(-.02, .73, .98, .24, (g, w, h) => logoLine(g, w / 2, h / 2, h * .92, COPPER, CREAM));
   }
-  { const m = sticker(hull, { from: [0, 1.36, -3], dir: [0, 0, 1], right: [-1, 0, 0], w: 1.0, h: .26, size: 1024, lift: .006, draw: (g, w, h) => logoLine(g, w / 2, h / 2, h * .9, COPPER, '#ffffff') }); m.renderOrder = 4; body.add(m); }
+  { const m = sticker(hull, { from: [0, 1.36, -3], dir: [0, 0, 1], right: [-1, 0, 0], w: 1.0, h: .26, size: 1024, lift: .006, draw: (g, w, h) => logoLine(g, w / 2, h / 2, h * .9, COPPER, '#ffffff') }); m.renderOrder = 4; m.position.set(-HINGE[0], -HINGE[1], -HINGE[2]); gate.add(m); }
   body.add(sticker(hull, { from: [0, 2.4, 1.72], dir: [0, -1, 0], right: [1, 0, 0], w: .6, h: .6, nx: 20, ny: 20, draw: (g, w, h) => logoStack(g, w / 2, h / 2, h * .96, COPPER, CREAM) }));
 
   // Wheels: 17 inch, five double spokes.
@@ -177,6 +186,14 @@ export function buildTourneo() {
     add(new THREE.CylinderGeometry(.05, .058, .03, 28).rotateZ(-Math.PI / 2), alloy, .064, 0, 0, out); add(new THREE.CylinderGeometry(.024, .024, .008, 20).rotateZ(Math.PI / 2), std({ color: 0x0d2f7a, roughness: .3 }), .082, 0, 0, out); add(new THREE.CylinderGeometry(.155, .155, .022, 40).rotateZ(Math.PI / 2), steel, 0, 0, 0, out);
     wheels.push({ pivot, spin });
   }
-  merge(body, hull, lining, glass, helm.parent, ...body.children.filter(m => m.renderOrder > 2)); merge(helm); wheels.forEach(w => { merge(w.spin); merge(w.pivot, w.spin); });
-  return { car, body, wheels, glow, pipes, helm, eye: [.38, 1.4, .1] };
+  merge(gate, ...panels, ...gate.children.filter(m => m.renderOrder > 2)); merge(body, hull, lining, glass, gate, helm.parent, ...body.children.filter(m => m.renderOrder > 2)); merge(helm); wheels.forEach(w => { merge(w.spin); merge(w.pivot, w.spin); });
+  // After a hard knock the tailgate flies open, swings for a moment and falls shut. `update` is true when it bangs shut.
+  let angle = 0, speed = 0, left = 0;
+  const pop = () => { left = 1.1; speed = Math.max(speed, 9); };
+  function update(dt) {
+    if (!left && !angle) return false; left = Math.max(0, left - dt); let shut = false;
+    for (let t = Math.min(dt, .1); t > 1e-6; t -= .008) { const h = Math.min(.008, t); speed += (left ? (1.45 - angle) * 90 - speed * 7 : -13 * Math.cos(angle * .8) - speed * .6) * h; angle += speed * h; if (angle <= 0) { angle = 0; shut = !left && speed < -1; speed = 0; break; } }
+    hole.value = angle > 0 ? 1 : 0; gate.rotation.x = angle; for (const m of panels) m.visible = angle > 0; return shut;
+  }
+  return { car, body, wheels, glow, pipes, pop, update, helm, eye: [.38, 1.4, .1] };
 }

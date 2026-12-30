@@ -9,5 +9,5 @@ export default makePlan({
   start: 105,
   bounds: { x0: -285, x1: 285, z0: -240, z1: 262 },
   terrain: (x, z) => DEEP * sm(Math.hypot((x - MID[0]) * .92, z - MID[1]), 30, 178) + 1.6 * fbm(x * .008 + 7, z * .008, 2) * sm(Math.abs(z + 200), 20, 90),
-  jump: { s: 2205, up: 17, down: 15, h: 1.5 },
+  jump: { s: 2205, up: 17, down: 15, h: 1.5, sign: 'RAGANAS KATLS' },
 });

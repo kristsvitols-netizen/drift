@@ -41,7 +41,9 @@ export const MOODS = {
   mist: { ...SUNSET, up: 15, side: 28, sun: 0xffe0b4, power: 3.1, warm: [.62, .98, 1.7], dim: [1.25, 1.4, 1.25], hemi: [0xb9c9d8, 0x59604a, .85], env: .95, haze: .0052, shafts: 1.25, expose: 1.02, shadows: [-.004, .004, .010], lights: [1.02, 1.005, .96], beams: .8, lamps: .8,
     fog: [[.44, .52, .56], [1.02, .88, .66], [.60, .42, .20]], sky: [[.40, .48, .56], [.88, .78, .64], [.17, .27, .40], [.38, .43, .48], [.60, .56, .50], [.80, .82, .82], [1.7, 1.45, 1.1], [1.3, 1.0, .6], [20, 17, 12], [.20, .22, .18]], more: [.44, 0, 0, .8] },
 };
-export const MOOD_OF = { city: 'sunset', forest: 'frost', lake: 'night', circuit: 'day', ring: 'sunset', cauldron: 'mist' };
+MOODS.dusk = { ...SUNSET, up: 9, side: 40, sun: 0xff8a6a, power: 3, warm: [.60, .56, .85], dim: [.85, .98, 1.3], hemi: [0x8f9ff0, 0x5a5068, 1], env: 1.15, haze: .0017, shafts: .7, expose: 1.4, shadows: [-.004, .001, .020], lights: [1.02, 1, .98], beams: 1.4, lamps: 1.5,
+  fog: [[.17, .19, .36], [.72, .34, .34], [.50, .20, .10]], sky: [[.16, .19, .42], [.50, .27, .42], [.030, .060, .20], [.10, .10, .21], [.30, .15, .24], [.42, .27, .42], [1.5, .62, .48], [.90, .38, .22], [16, 8, 4.5], [.075, .075, .10]], more: [.50, .55, 0, .85] };
+export const MOOD_OF = { city: 'sunset', forest: 'frost', lake: 'night', circuit: 'day', ring: 'sunset', cauldron: 'mist', jumps: 'dusk' };
 export function setMood(name) {
   const m = MOODS[name] ?? SUNSET, a = m.up * Math.PI / 180, b = m.side * Math.PI / 180; SUN.set(Math.cos(a) * Math.cos(b), Math.sin(a), Math.cos(a) * Math.sin(b));
   skyUniforms.skyWarm.value.fromArray(m.warm); skyUniforms.skyDim.value.fromArray(m.dim); m.fog.forEach((c, i) => skyUniforms.skyFog.value[i].fromArray(c)); m.sky.forEach((c, i) => skyUniforms.skyC.value[i].fromArray(c)); skyUniforms.skyMore.value.fromArray(m.more); return m;

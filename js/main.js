@@ -4,7 +4,9 @@ import { createSky, MOOD_OF } from './sky.js';
 import { createGroundMaterial, createPavementMaterial, puddleAt } from './surfaces.js';
 import { createSmoke, createSkids } from './effects.js';
 import { buildCity, SPAWN } from './city.js';
+import { groundY as groundAt } from './city-plan.js';
 import { createLaps, clockText } from './laps.js';
+import { gridPlace, startGrid } from './start-grid.js';
 import { createRacingLine } from './racing-line.js';
 import { buildCar } from './car.js';
 import { buildTourneo } from './car-tourneo.js';
@@ -41,19 +43,20 @@ function takeCar(id) {
 let sound = null;
 function voiceOf() { sound?.engine(...CARS[carId].voice); }
 takeCar(carId);
-try { sound = createSound({ onPop: p => flames.pop(p) }); } catch (e) { console.warn('No sound:', e); }
+try { sound = createSound({ onPop: p => { flames.pop(p); flow.spots.pop(); } }); } catch (e) { console.warn('No sound:', e); }
 voiceOf();
 
 // ---------- Maps: built when first chosen, then kept ----------
 const circuit = async (group, id) => { const [{ circuitBuilder }, plan] = await Promise.all([import('./circuit.js'), import(`./${id}-plan.js`)]); return circuitBuilder(plan.default)(group); };
 const winter = async (group, id) => { const [{ winterBuilder }, plan] = await Promise.all([import('./forest.js'), import(`./${id}-plan.js`)]); return winterBuilder(plan)(group, renderer); };
 const MAPS = {
-  city: { name: 'City', build: group => ({ ...buildCity(group, { groundMaterial: createGroundMaterial(), pavementMaterial: createPavementMaterial() }), spawn: SPAWN }) },
+  city: { name: 'City', build: async group => (group.add((await import('./city-spots.js')).paintSpots(groundAt)), { ...buildCity(group, { groundMaterial: createGroundMaterial(), pavementMaterial: createPavementMaterial() }), spawn: SPAWN, gridWidth: -7 }) },
   forest: { name: 'Winter forest', build: group => winter(group, 'forest') },
   lake: { name: 'Frozen lake', build: group => winter(group, 'lake') },
   circuit: { name: 'Race track', build: group => circuit(group, 'circuit') },
   ring: { name: 'Rocket Bean Ring', build: group => circuit(group, 'ring') },
   cauldron: { name: 'Raganas katls', build: group => circuit(group, 'cauldron') },
+  jumps: { name: 'Jump park', build: group => circuit(group, 'jumps') },
 };
 let city = null, cones = [], coneMesh = null, tall = [], laps = null, line = null, mapId = null, mapBusy = false;   // `city` is whichever map is showing
 async function useMap(id) {
@@ -64,7 +67,7 @@ async function useMap(id) {
       if (mapId) { if (started) note(`Loading ${M.name}…`, 60000); await new Promise(r => setTimeout(r, 240)); }
       const group = new THREE.Group(); group.visible = false; scene.add(group);
       try { M.made = await M.build(group); M.group = group; } catch (e) { scene.remove(group); throw e; }
-      M.tall = M.made.boxes.filter(b => b.x1 - b.x0 > 3 && b.z1 - b.z0 > 3);
+      group.add(startGrid(M.made)); M.tall = M.made.boxes.filter(b => b.x1 - b.x0 > 3 && b.z1 - b.z0 > 3);
       if (M.made.track) { 
         const knots = (await import(`./line-${id}.js`)).default, line = M.line = createRacingLine(M.made.track, knots, id, M.made.groundY); line.group.userData.ground = true; group.add(line.group);
         M.lapsOf = {}; hideFromPaint.push(line.group);
@@ -109,7 +112,7 @@ addEventListener('keydown', e => {
   if (e.code === 'Escape') { if (e.repeat) return; if (side) { flow.side(null); flow.refocus(); } else if (at === 'result') flow.menu(); else flow.pause(); return; }
   if (side && e.target.closest?.('.side') && (e.target.matches('input') && e.code.startsWith('Arrow') || ['Tab', 'Enter', 'Space'].includes(e.code))) return;
   if (button && ['Enter', 'Space', 'Tab'].includes(e.code)) return;
-  if (at === 'menu' && !side && e.code.startsWith('Arrow') && !e.repeat) { e.preventDefault(); const d = e.code === 'ArrowRight' || e.code === 'ArrowDown' ? 1 : -1, turn = (l, now) => l[(l.indexOf(now) + d + l.length) % l.length]; if (/Left|Right/.test(e.code)) useMap(turn(Object.keys(MAPS), mapId)); else flow.setMode(turn(['free', 'laps', 'drift'], flow.mode)); return; }
+  if (at === 'menu' && !side && e.code.startsWith('Arrow') && !e.repeat) { e.preventDefault(); const d = e.code === 'ArrowRight' || e.code === 'ArrowDown' ? 1 : -1, turn = (l, now) => l[(l.indexOf(now) + d + l.length) % l.length]; if (/Left|Right/.test(e.code)) useMap(turn(Object.keys(MAPS), mapId)); else flow.setMode(turn(flow.modes, flow.mode)); return; }
   if (e.code in KEYS) { if (at !== 'drive') return; e.preventDefault(); down[KEYS[e.code]].add(e.code); return; }
   if (e.repeat) return;
   if (e.code === 'KeyR') { if (at === 'drive') reset(); else if (at === 'result') $('again').click(); }
@@ -145,6 +148,15 @@ for (const b of document.querySelectorAll('[data-pad]')) {
   b.addEventListener('contextmenu', e => e.preventDefault());
 }
 
+// The steering slider: how far the thumb is from the middle is how far the wheels turn. On an upright phone the page lies on its side, so left and right are up and down.
+let thumb = 0;
+{ const S = $('steer'), knob = S.firstElementChild; let id = null;
+  const move = e => { const r = S.getBoundingClientRect(), side = matchMedia('(pointer: coarse) and (orientation: portrait)').matches, k = S.offsetWidth / 2 - 48, q = Math.max(-1, Math.min(1, (side ? e.clientY - (r.top + r.bottom) / 2 : e.clientX - (r.left + r.right) / 2) / k)); thumb = -Math.sign(q) * Math.abs(q) ** 1.25; knob.style.transform = `translateX(${(q * k).toFixed(1)}px)`; };
+  const drop = () => { id = null; thumb = 0; knob.style.transform = ''; S.classList.remove('down'); };
+  S.addEventListener('pointerdown', e => { if (id !== null) return; e.preventDefault(); id = e.pointerId; try { S.setPointerCapture(id); } catch { /* the finger is already gone */ } S.classList.add('down'); move(e); });
+  S.addEventListener('pointermove', e => { if (e.pointerId === id) move(e); }); for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) S.addEventListener(ev, e => { if (e.pointerId === id) drop(); }); S.addEventListener('contextmenu', e => e.preventDefault());
+}
+
 // ---------- Tuning panel ----------
 const tune = { ...DEFAULT_TUNE };
 const SLIDERS = [['power', 'Engine power', 0.8, 2.6], ['grip', 'Rear tyre grip', 0.7, 1.3], ['steer', 'Steering reach', 0.6, 1.5], ['help', 'Drift help', 0, 1]];
@@ -161,10 +173,12 @@ $('copy').addEventListener('click', async () => {
 });
 // The twelve graphics steps, each on its own key, and the sound level.
 const WORD_KEYS = [...'1234567890'].map(d => 'Digit' + d).concat('Minus', 'Equal'), WORD_LABELS = [...'1234567890-='];
+const chosen = {}; try { const saved = JSON.parse(localStorage.getItem('drift-words')); graphics.words.forEach((w, i) => { if (typeof saved?.[i] === 'boolean') { chosen[i] = saved[i]; if (w.on !== saved[i]) w.set(saved[i]); } }); } catch { /* first visit */ }
 $('words').innerHTML = graphics.words.map((w, i) => `<button id="w-${i}" aria-pressed="${w.on}"><b>${WORD_LABELS[i]}</b>${w.name}</button>`).join('');
 let noteTimer = 0;
 function note(message, ms = 1600) { $('note').textContent = message; $('note').classList.add('on'); clearTimeout(noteTimer); noteTimer = setTimeout(() => $('note').classList.remove('on'), ms); }
-function setWord(i) { const w = graphics.words[i]; w.set(!w.on); $('w-' + i).setAttribute('aria-pressed', String(w.on)); note(`${w.name} ${w.on ? 'on' : 'off'}`); }
+// The choices are kept for the next visit; what the game turns off by itself on a slow computer is not.
+function setWord(i, keep = true) { const w = graphics.words[i]; w.set(!w.on); if (keep) { chosen[i] = w.on; try { localStorage.setItem('drift-words', JSON.stringify(chosen)); } catch { /* storage is optional */ } } $('w-' + i).setAttribute('aria-pressed', String(w.on)); note(`${w.name} ${w.on ? 'on' : 'off'}`); }
 graphics.words.forEach((_, i) => $('w-' + i).addEventListener('click', e => { setWord(i); e.currentTarget.blur(); }));
 // Two helpers for learning the tracks: the racing line on the road, and the ghost car.
 const aids = { line: true, ghost: true }, AIDS = { line: 'Racing line', ghost: 'Ghost car' };
@@ -192,7 +206,7 @@ const air = { y: 0, vy: 0, up: 0, ground: 0 };
 function reset(fresh = false) {
   const T = city.track, here = T && !fresh && started ? T.locate(car.x, car.z).s : null;
   if (here !== null) { const [x, z] = T.pathAt(here), [tx, tz] = T.dirAt(here); car = createCar(x, z, Math.atan2(tx, tz)); car.u = 8; car.wheel = car.back = 8 / CAR.wheelR; car.gear = 1; }
-  else { car = createCar(city.spawn.x, city.spawn.z, city.spawn.h); laps?.stop(); lapFirst = true; damage.repair(); chips.clear(); }
+  else { const p = gridPlace(city, together.slot); car = createCar(p.x, p.z, p.h); laps?.stop(); lapFirst = true; damage.repair(); chips.clear(); }
   line?.restart(); camYaw = car.h; lean = { roll: 0, pitch: 0 }; Object.assign(air, { y: city.snow || city.hills ? level(car.x, car.z).y : 0, vy: 0, up: 0 }); air.ground = air.y; if (here !== null) return;
   for (const c of cones) Object.assign(c, { x: c.home[0], z: c.home[1], y: 0, vx: 0, vz: 0, vy: 0, tilt: 0, yaw: 0, hit: false });
   drawCones();
@@ -222,13 +236,13 @@ function bump(px, pz, nx, nz, depth, solid = true) {
   let vx = s * car.u + c * car.v, vz = c * car.u - s * car.v;
   const pvx = vx + car.r * rz, pvz = vz - car.r * rx, into = pvx * nx + pvz * nz;
   if (into >= 0) return;
-  if (into < -0.8 && clock - lastHit > 0.15) { lastHit = clock; sound?.hit(Math.min(1, -into / 14), !!city.snow && solid === false); if (solid) flow.crash(-into); }
+  if (into < -0.8 && clock - lastHit > 0.15) { lastHit = clock; sound?.hit(Math.min(1, -into / 14), !!city.snow && solid === false); if (solid) { flow.crash(-into); if (into < -5) model.pop?.(); } }
   if (solid && -into > LEAST && clock - lastDent > .12) dentAt(px, pz, nx, nz, -into);
   const hit = (dx, dz, amount) => {
     const arm = rz * dx - rx * dz, j = amount / (1 / CAR.mass + arm * arm / CAR.inertia);
     vx += j * dx / CAR.mass; vz += j * dz / CAR.mass; car.r += arm * j / CAR.inertia; return j;
   };
-  hit(nx, nz, -1.25 * into);
+  hit(nx, nz, -(into < -1.5 ? 1.25 : 1) * into);             // only a real hit bounces; a car that leans on the wall stays there
   const along = -pvx * nz + pvz * nx; if (solid) sound?.scrape(Math.abs(along));
   hit(-nz, nx, -Math.sign(along) * Math.min(Math.abs(along), 0.2 * -into));
   car.u = s * vx + c * vz; car.v = c * vx - s * vz;
@@ -280,7 +294,7 @@ function moveCones(dt) {
       if (speed > 0.3) {
         const side = Math.sign(l) || 1;
         k.vx = px * 1.15 + c * side * speed * 0.25; k.vz = pz * 1.15 - s * side * speed * 0.25;
-        k.vy = Math.min(4.5, speed * 0.3); k.yaw = Math.atan2(k.vx, k.vz); if (!k.hit) sound?.cone(Math.min(1, speed / 14)); k.hit = true;
+        k.vy = Math.min(4.5, speed * 0.3); k.yaw = Math.atan2(k.vx, k.vz); if (!k.hit) { sound?.cone(Math.min(1, speed / 14)); flow.spots.cone(); } k.hit = true;
       }
     }
     if (!k.hit) continue;
@@ -326,43 +340,49 @@ let steps = 0;                                       // counted across frames, s
 const now = {}; let lapFirst = true, deep = 0;
 // Take-off follows the smooth line of the road. The lumps of snow beside it only rock the car: they must never throw it up.
 const level = (x, z) => { if (city.hills) return { y: city.track.groundY(x, z), road: true }; const at = city.track.locate(x, z); return { y: city.track.roadY(at.s) * (1 - city.onIce(x, z)), road: Math.abs(at.d) < city.track.HALF - .2 }; };
+// Beside a track the nearest piece of road can change from one moment to the next, and with it the height of the land. The ground under the car
+// therefore never moves faster than the car could climb, or a car pushed against the edge there would be thrown up again and again.
+const climb = (y, dt, both) => { const most = (.5 + .45 * Math.hypot(car.u, car.v)) * dt; return Math.max(both ? air.ground - most : -Infinity, Math.min(air.ground + most, y)); };
 function snowDrive(dt) {
-  const { y, road } = level(car.x, car.z), was = air.up; deep = 0;
+  const { y: at, road } = level(car.x, car.z), y = climb(at, dt, true), was = air.up; deep = 0;
   for (const [l, f] of [[.74, CAR.a], [-.74, CAR.a], [.74, -CAR.b], [-.74, -CAR.b]]) deep += city.deepSnow(...world(l, f)) / 4;
   air.vy -= 9.8 * dt; air.y += air.vy * dt; const rise = road && city.onIce(car.x, car.z) === 0 ? Math.max(-6, Math.min(3.5, (y - air.ground) / dt)) : Math.min(0, (y - air.ground) / dt); air.ground = y;
   if (air.y <= y) { if (was > .12 && rise - air.vy > 1.2) { sound?.hit(Math.min(.5, (rise - air.vy) / 9), true); lift.bump = Math.min(.09, (rise - air.vy) * .022); if (car.u > 5) for (let i = 0; i < 26; i++) { const [x, z] = world((Math.random() - .5) * 1.9, (Math.random() - .5) * 3.6); smoke.powder(x, y + .15, z, Math.sin(car.h) * car.u * .5, 1.4, Math.cos(car.h) * car.u * .5, .3); } } air.y = y; air.vy = Math.max(-5, rise); }
   air.up = air.y - y; const off = Math.min(1, Math.max(0, (air.up - .03) / .07)), ice = city.onIce(car.x, car.z);
-  Object.assign(now, tune, { surface: (.66 - .24 * ice) * (1 - .97 * off) * (1 - .15 * deep), power: tune.power * (.74 - .14 * ice) });
+  Object.assign(now, tune, { surface: (.66 - .24 * ice) * (1 - .97 * off) * (1 - .15 * deep), power: tune.power * (.85 - .16 * ice), help: tune.help * (CAR.fwd ? .45 : 1), calm: CAR.fwd ? 1 : 1.35 });   // slides on snow turn slowly enough to be caught
   if (!off) { const k = Math.exp(-deep * 1.1 * Math.min(1, .25 + Math.hypot(car.u, car.v) / 9) * dt);   // slow cars can dig themselves out
      car.u *= k; car.v *= k; }
 }
 // On a dry track with hills the car follows the road, leaves it over the ramp and gets pulled down the slopes.
 function hillDrive(dt) {
-  const { y } = level(car.x, car.z), was = air.up; air.vy -= 9.8 * dt; air.y += air.vy * dt; const rise = Math.max(-6, Math.min(6.5, (y - air.ground) / dt)); air.ground = y;
+  const y = climb(level(car.x, car.z).y, dt, false), was = air.up; air.vy -= 9.8 * dt; air.y += air.vy * dt; const rise = Math.max(-6, Math.min(6.5, (y - air.ground) / dt)); air.ground = y;
   if (air.y <= y) {
     const drop = rise - air.vy; if (was > .1 && drop > 1.2) { sound?.hit(Math.min(.55, drop / 11), true); lift.bump = Math.min(.13, drop * .024); for (let i = 0; i < 14; i++) { const [x, z] = world((Math.random() - .5) * 1.7, (Math.random() - .5) * 3); smoke.dust(x, y + .1, z, Math.sin(car.h) * car.u * .4, .8, Math.cos(car.h) * car.u * .4, .16); } }
-    if (jumped > .45) note(`Jump: ${jumped.toFixed(1)} s, ${Math.hypot(car.x - leftAt[0], car.z - leftAt[1]).toFixed(0)} m`, 2600); jumped = 0; air.y = y; air.vy = Math.max(-6, rise);
+    if (jumped > .45) landed(jumped, Math.hypot(car.x - leftAt[0], car.z - leftAt[1])); jumped = 0; air.y = y; air.vy = Math.max(-6, rise);
   } else if (air.y - y > .06) { if (!jumped) leftAt = [car.x, car.z]; jumped += dt; }
   air.up = air.y - y; const fly = Math.min(1, Math.max(0, (air.up - .03) / .07)); now.surface *= 1 - .97 * fly; if (fly) return;
   const g = (f, l) => { const [x, z] = world(l, f); return city.track.groundY(x, z); }; car.u -= 9.8 * dt * .8 * Math.max(-.2, Math.min(.2, (g(1.3, 0) - g(-1.3, 0)) / 2.6));
 }
 let jumped = 0, leftAt = [0, 0];
+function landed(seconds, metres) { model.pop?.(); if (flow.jump(seconds, metres)) sound?.cheer(nearCrowd()); }
 // Grass is slippery and gravel slows the car down hard. Asphalt and kerbs grip fully.
 let off = 0, sunk = 0;
 function trackDrive(dt) {
   off = sunk = 0; for (const [l, f] of [[.74, CAR.a], [-.74, CAR.a], [.74, -CAR.b], [-.74, -CAR.b]]) { const u = city.under(...world(l, f)); if (u) off += .25; if (u === 2) sunk += .25; }
-  Object.assign(now, tune, { surface: 1 - .42 * off + .04 * sunk });
+  Object.assign(now, tune, { calm: 1, surface: 1 - .42 * off + .04 * sunk });
   if (city.hills && air.up > .06) return;
   const speed = Math.hypot(car.u, car.v), k = Math.exp(-(off * .16 + sunk * Math.min(1.5, .2 + 9 / (speed + 6)) * Math.min(1, .12 + speed / 9)) * dt); if (speed > 1) { car.u *= k; car.v *= k; }
 }
 const worn = {};
 function advance(dt, input) {
-  if (!city.snow && !city.dry || now.surface === undefined) Object.assign(now, tune, { surface: 1 });
+  if (!city.snow && !city.dry || now.surface === undefined) Object.assign(now, tune, { surface: 1, calm: 1 });
+  const wait = (together.held || flow.held) && { x: car.x, z: car.z, h: car.h };
   left += dt;
   // A battered car is weaker and pulls to the side that was hit in front.
   const h = damage.hurt, hurtInput = h.all ? { ...input, steer: Math.max(-1, Math.min(1, input.steer + h.pull * Math.min(1, Math.abs(car.u) / 8))) } : input;
   // Walls are checked every 1/120 s, so a fast car can't jump through one.
   while (left >= DT) { step(car, hurtInput, DT, h.all ? Object.assign(worn, now, { power: now.power * (1 - .42 * h.front) }) : now); left -= DT; if (++steps % 4 === 0) { collide(); meet(); if (city.snow) snowDrive(DT * 4); else if (city.dry) { trackDrive(DT * 4); if (city.hills) hillDrive(DT * 4); } } }
+  if (wait) Object.assign(car, wait, { u: 0, v: 0, r: 0 });         // front-wheel drive would pull the car over the line against its handbrake
   moveCones(dt);
 }
 let sprayed = 0, wet = 0;
@@ -377,7 +397,7 @@ function snowEffects(t, vx, vz, s, c, speed, rear, front, splash) {
     for (let k = amount + Math.random(); k > 1; k--) smoke.powder(x + (Math.random() - .5) * .25, y + .12, z + (Math.random() - .5) * .25, vx * .42 - s * kick * .22, 1 + Math.min(2.6, (speed + slip) * .09) + bank * 1.4, vz * .42 - c * kick * .22, Math.min(.34, .09 + slip * .022 + bank * .14));
   });
 }
-const nearCrowd = () => city.crowd ? Math.max(0, 1 - Math.hypot(car.x - city.crowd[0], car.z - city.crowd[1]) / 130) ** 1.5 : 0;
+const nearCrowd = () => Math.max(0, ...(city.crowds ?? []).map(([x, z]) => 1 - Math.hypot(car.x - x, car.z - z) / 130)) ** 1.5;
 // Smoke from under the bonnet of a badly hit car.
 let fume = 0;
 function engineSmoke(dt, vx, vz) { chips.update(dt, city.groundY); const h = Math.max(0, damage.hurt.front - .45); if (h > 0) fume += h * 34 * dt; while (fume > 1) { fume--; const [x, z] = world((Math.random() - .5) * .7, CAR.front - .55); smoke.puff(x, lift.y + .95, z, vx * .55, vz * .55, .1 + h * .3); } }
@@ -439,13 +459,14 @@ function draw(dt, input) {
   const ease = k => 1 - Math.exp(-k * dt), t = CAR.track / 2;
   const [fl, fr, rl, rr] = [[t, CAR.a], [-t, CAR.a], [t, -CAR.b], [-t, -CAR.b]].map(([l, f]) => city.groundY(...world(l, f)));
   const soft = city.snow ? 16 - 12 * deep : 16, mean = (fl + fr + rl + rr) / 4;
-  if (city.snow || city.hills) { const y = level(car.x, car.z).y; lift.snow += (mean - y - lift.snow) * ease(soft); lift.y = y + air.up + lift.snow; } else lift.y += (mean - lift.y) * ease(18);
+  if (city.snow || city.hills) { const y = air.ground; lift.snow += (mean - y - lift.snow) * ease(soft); lift.y = y + air.up + lift.snow; } else lift.y += (mean - lift.y) * ease(18);
   // In the air the car keeps the slope it left with and its nose sinks slowly.
   if (city.hills && air.up > .06) lift.pitch += (.05 - lift.pitch) * ease(1.1); else lift.pitch += ((rl + rr - fl - fr) / 2 / (CAR.a + CAR.b) - lift.pitch) * ease(soft); lift.roll += ((fl + rl - fr - rr) / 2 / CAR.track - lift.roll) * ease(soft);
   model.car.position.set(car.x, lift.y, car.z); model.car.rotation.set(lift.pitch, car.h, lift.roll, 'YXZ');
   lean.roll += (car.ay * 0.0085 - lean.roll) * ease(8); lean.pitch += (-car.ax * 0.0065 - lean.pitch) * ease(8);
   model.body.rotation.set(lean.pitch, 0, lean.roll); lift.bump *= 1 - ease(9); model.body.position.y = CARS[carId].bodyY - lift.bump;
   spin[0] += (CAR.fwd ? car.wheel : car.u / CAR.wheelR) * dt; spin[1] += (CAR.fwd ? car.back : car.wheel) * dt;
+  if (model.update?.(dt)) sound?.hit(.16);
   model.wheels.forEach((w, i) => { w.spin.rotation.x = spin[i >> 1]; if (i < 2) w.pivot.rotation.y = car.steer; }); model.helm.rotation.z = -car.steer * 3.2;
   model.glow.value += (((car.reversing ? input.gas : input.brake) || input.hand ? 1 : 0) - model.glow.value) * ease(25);
 
@@ -475,7 +496,7 @@ function draw(dt, input) {
   { const pct = Math.round(damage.hurt.all * 100); if (shown.hurt !== pct) { shown.hurt = pct; $('hurt').hidden = pct < 1; $('hurt-is').textContent = `Damage ${pct}%`; $('hurt').classList.toggle('bad', pct >= 50); } }
   text('gear', input.clutch ? 'N' : car.reversing ? 'R' : String(car.gear + 1));
   const turning = Math.min(1, car.rpm / 7000).toFixed(3); if (shown.rev !== turning) { shown.rev = turning; $('rev').style.strokeDashoffset = 100 - turning * 100; $('rev').classList.toggle('hot', car.rpm > 6100); }
-  if (started && dt > 0) flow.update(dt, { angle: Math.abs(car.slipAngle) * DEG, speed: car.u > 0 ? speed : 0, ground: air.up < .06 && (city.dry ? off < .5 : !city.snow || deep < .5) });
+  if (started && dt > 0) flow.update(dt, { car, angle: Math.abs(car.slipAngle) * DEG, speed: car.u > 0 ? speed : 0, air: !!city.hills && air.up > .06, ground: air.up < .06 && (city.dry ? off < .5 : !city.snow || deep < .5) });
   if (started) drawMap();
   city.update?.(dt, car.x, car.z); if (line) {
     line.update(car.x, car.z, speed); const over = speed - line.where(line.at + 2 + speed * .3).v, now = over > 1.8 ? 'brake' : over > -.6 ? 'ease' : 'gas';   // a moment ahead, so there is time to react
@@ -487,18 +508,39 @@ function draw(dt, input) {
   graphics.render(dt, { car, carObject: model.car, box: CARS[carId].box, lights: 1, onMirror: city.onMirror, mirrored: !city.mirrorNear || city.mirrorNear(camera.position.x, camera.position.z) }); skids.flushed();
 }
 // Before a race starts the car stays on the line, but you can hold the clutch and rev.
-const inputNow = () => flow.over ? { ...ZERO, brake: car.u > 2 ? .7 : 0, hand: car.u <= 2 } : started && (together.held || flow.held) ? { steer: on('left') - on('right'), gas: on('gas'), brake: 0, hand: true, clutch: !!on('clutch') } : started ? { steer: on('left') - on('right'), gas: on('gas'), brake: on('brake'), hand: !!on('hand'), clutch: !!on('clutch') } : ZERO;
+const inputNow = () => {
+  if (flow.over) return { ...ZERO, brake: car.u > 2 ? .7 : 0, hand: car.u <= 2 }; if (!started) return ZERO; const P = pad.read, wait = together.held || flow.held, steer = Math.max(-1, Math.min(1, on('left') - on('right') + thumb + P.steer));
+  return { steer, gas: Math.max(on('gas'), P.gas), brake: wait ? 0 : Math.max(on('brake'), P.brake), hand: wait || !!on('hand') || P.hand, clutch: !!on('clutch') || P.clutch };
+};
+// A game controller, read once a frame. In the menus its buttons press what is on the screen.
+const pad = { read: { steer: 0, gas: 0, brake: 0, hand: false, clutch: false }, was: [] };
+function readPad() {
+  let g = null; try { g = [...navigator.getGamepads()].find(p => p?.connected && p.mapping === 'standard') ?? null; } catch { /* not allowed on this page */ }
+  const R = pad.read; if (!g) { Object.assign(R, { steer: 0, gas: 0, brake: 0, hand: false, clutch: false }); pad.was = []; return; }
+  const b = i => g.buttons[i]?.value ?? 0, held = i => !!g.buttons[i]?.pressed, now = g.buttons.map((_, i) => held(i)), hit = i => now[i] && !pad.was[i], at = flow.screen, first = !pad.was.length;
+  const x = g.axes[0] ?? 0, far = Math.max(0, (Math.abs(x) - .1) / .9); Object.assign(R, { steer: -Math.sign(x) * far ** 1.4, gas: b(7), brake: b(6), hand: held(0) || held(5), clutch: held(2) || held(4) }); if (at !== 'drive') Object.assign(R, { steer: 0, gas: 0, brake: 0, hand: false, clutch: false });
+  if (!first && !(now.some(Boolean) && pad.hush)) {
+    const turn = (l, v, d) => l[(l.indexOf(v) + d + l.length) % l.length];
+    if (hit(9)) at === 'menu' ? $('go').click() : at === 'result' ? $('again').click() : flow.pause();
+    else if (flow.openSide) { if (hit(1)) { flow.side(null); flow.refocus(); } }
+    else if (at === 'drive') { if (hit(3)) reset(); }
+    else if (hit(0)) { pad.hush = true; $({ menu: 'go', pause: 'resume', result: 'again' }[at]).click(); }
+    else if (hit(1) && at !== 'menu') at === 'pause' ? flow.pause() : flow.menu();
+    else if (at === 'menu') { if (hit(14) || hit(15)) useMap(turn(Object.keys(MAPS), mapId, hit(15) ? 1 : -1)).then(flow.cards); else if (hit(12) || hit(13)) flow.setMode(turn(flow.modes, flow.mode, hit(13) ? 1 : -1)); else if (hit(3)) { useCar(turn(Object.keys(CARS), carId, 1)); flow.cards(); } }
+  }
+  if (!now.some(Boolean)) pad.hush = false; if (pad.hush) R.hand = false; pad.was = now;
+}
 // On a slow computer the picture gets smaller first. If that isn't enough, the costliest steps go off one by one.
 let slowTime = 0, slowFrames = 0; const costly = [6, 9, 3];
 function easeLoad(ms) {
   if (!started || ms > 250 || graphics.quality.scale > 0.51) { slowTime = slowFrames = 0; return; }
   slowTime += ms; if (++slowFrames < 90) return;
-  if (slowTime / slowFrames > 28) { const i = costly.find(k => graphics.words[k].on); if (i !== undefined) setWord(i); }
+  if (slowTime / slowFrames > 28) { const i = costly.find(k => graphics.words[k].on); if (i !== undefined) setWord(i, false); }
   slowTime = slowFrames = 0;
 }
 let idle = 0;
 function frame(now) {
-  easeLoad(now - last);
+  easeLoad(now - last); readPad();
   const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
   const still = flow.screen === 'pause' && !shared();
   if (!paused && city && !mapBusy) { if (still) { if (++idle % 6 === 0) draw(0, ZERO); } else { const input = inputNow(); clock += dt; if (started) advance(dt, input); effects(dt, input); draw(dt, input); } }
@@ -508,8 +550,8 @@ const together = createTogether({
   raced: (...a) => flow.raced(...a), scene, hide: hideFromPaint, cars: CARS, maps: MAPS, note, go: useMap, clock: clockText, shoved, look: () => reflections.map, beep: last => sound?.lap(last),
   where() { if (!car || !city) return { map: null }; const s = Math.sin(car.h), c = Math.cos(car.h), T = city.track; return { map: mapId, car: carId, track: !!T, part: T ? ((T.locate(car.x, car.z).s - T.START) % T.LEN + T.LEN) % T.LEN / T.LEN : 0,
     x: car.x, y: lift.y, z: car.z, h: car.h, pitch: lift.pitch + lean.pitch, roll: lift.roll + lean.roll, steer: car.steer, u: car.u, vx: s * car.u + c * car.v, vz: c * car.u - s * car.v, r: car.r, slip: car.rearSlip, brake: model.glow.value > .5, dents: [damage.repairs, damage.count, damage.log] }; },
-  // Side by side behind the line, two in each row.
-  line(n) { flow.race(); if (!started) wake(); reset(true); const [x, z] = world(n % 2 ? -1.9 : 1.9, -7 * (n >> 1)); car.x = x; car.z = z; air.y = air.ground = city.groundY(x, z); },
+  // Everybody in their own painted box behind the line.
+  line() { flow.race(); if (!started) wake(); reset(true); },
 });
 function wake() { started = true; sound?.start(); quiet(); }
 const flow = createFlow({ cars: CARS, maps: MAPS, clock: clockText, note, useMap, useCar, sound: () => sound, together: () => together, fill: fillScreen, get carId() { return carId; }, get mapId() { return mapId; }, get busy() { return mapBusy; },
@@ -522,7 +564,7 @@ const flow = createFlow({ cars: CARS, maps: MAPS, clock: clockText, note, useMap
 new MutationObserver(() => { quiet(); if (flow.screen !== 'drive') releaseAll(); }).observe(document.body, { attributes: true, attributeFilter: ['data-screen'] });
 let first = 'city'; try { const saved = localStorage.getItem('drift-map'); if (Object.hasOwn(MAPS, saved)) first = saved; } catch { /* storage is optional */ }
 await useMap(first); if (!city) await useMap('city'); document.body.classList.add('ready');
-window.drift = { get car() { return car; }, tune, scene, camera, renderer, graphics, get city() { return city; }, get laps() { return laps; }, get line() { return line; }, air, useMap, reset, sound, get flames() { return flames; }, get model() { return model; }, get damage() { return damage; }, swapView, repair, start, useCar, flow, get carId() { return carId; }, together,
+window.drift = { pad: readPad, inputNow, get car() { return car; }, tune, scene, camera, renderer, graphics, get city() { return city; }, get laps() { return laps; }, get line() { return line; }, air, useMap, reset, sound, get flames() { return flames; }, get model() { return model; }, get damage() { return damage; }, swapView, repair, start, useCar, flow, get carId() { return carId; }, together,
   frame(dt, input) { const i = { ...ZERO, ...input }; clock += dt; advance(dt, i); effects(dt, i); },
   // Runs the game without waiting for real time; used by the tests.
   sim(secs, input, show = 1) { start(); const i = { ...ZERO, ...input }; for (let t = 0; t < secs; t += 1 / 60) { clock += 1 / 60; advance(1 / 60, i); effects(1 / 60, i); } for (let k = 0; k < show; k++) draw(1 / 60, i); } };

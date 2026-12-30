@@ -1,0 +1,9 @@
+// What changed, newest first. Add an entry with every update: the start screen shows the first one's date,
+// and lights up for players who have not seen it yet.
+export const NEWS = [
+  { id: 9, date: '30 December 2026', items: ['Two new cars: E36 Touring and a red VW T2 bus', 'Crashes bend the car: it loses power and pulls to one side until you repair it (H)', 'Driver\'s view (F, or the View button)', 'Drift points count in every mode, races too', 'Races and lap runs are 5 laps'] },
+  { id: 8, date: '30 December 2026', items: ['City: six marked places with tasks, records and up to three stars each'] },
+  { id: 7, date: '30 December 2026', items: ['Drift laps: slide for 3, 5 or 10 laps, and the points are added up at the finish', 'Painted starting boxes on every map', 'Up to four players online', 'Phones: steer with a slider', 'Slides are easier to hold on snow and ice', 'Game controllers work', 'The graphics choices are remembered'] },
+  { id: 6, date: '30 December 2026', items: ['New map: Jump park', 'The cars no longer hop after a crash'] },
+  { id: 5, date: '30 December 2026', items: ['New start screen with medals', 'Lap runs and drift runs', 'Recorded engine and crash sounds', 'The Tourneo Connect has front-wheel drive'] },
+];
