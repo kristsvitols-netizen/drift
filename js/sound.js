@@ -1,0 +1,219 @@
+// Plays the car. The sounds are made at load by sound-synth.js; this file mixes them live.
+import * as synth from './sound-synth.js';
+
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const ramp = (a, b, x) => clamp((x - a) / (b - a));
+const STEPS = [850, 1350, 2050, 2950, 3950, 5050, 6200];
+// How loud each part is in the mix.
+const LEVEL = { engine: 0.95, pops: 2.1, squeal: 0.5, scrub: 0.3, road: 0.45, wind: 0.22, spray: 0.35, whine: 0.075, starter: 0.5, hit: 1, cone: 0.6, click: 0.22,
+  snow: 0.62, gravel: 0.75, grass: 0.4, kerb: 0.8, scrape: 0.5, crunch: 0.8, whump: 0.9, ratchet: 0.2, breeze: 0.12, town: 0.12, crowd: 0.3, cheer: 0.55, bird: 0.07, chime: 0.22 };
+// How much echo each map gives back, and what you hear when standing still.
+const PLACES = { city: { echo: 0.5, air: 'town' }, forest: { echo: 0.15, air: 'breeze' }, lake: { echo: 0.1, air: 'breeze' }, circuit: { echo: 0.24, air: 'breeze' }, ring: { echo: 0.24, air: 'breeze' }, cauldron: { echo: 0.2, air: 'breeze' } };
+
+// `context` is only for tests: an OfflineAudioContext to render into.
+export function createSound({ onPop = () => {}, context = null } = {}) {
+  let ctx = context, live = null, bank = null, volume = 0.8, muted = false, place = 'city', started = false, paused = false;
+  const api = { ready: false, renderMs: 0 };
+
+  // ---------- Make the sounds in small slices so the page never freezes ----------
+  const jobs = [], raw = { on: [], off: [], pops: { crack: [], bang: [], gurgle: [] } };
+  for (const r of STEPS) jobs.push(() => raw.on.push(synth.engineLoop(r, true)), () => raw.off.push(synth.engineLoop(r, false)));
+  for (const [kind, count] of [['crack', 6], ['bang', 4], ['gurgle', 4]]) for (let i = 0; i < count; i++) jobs.push(() => raw.pops[kind].push(synth.pop(kind)));
+  jobs.push(
+    () => { raw.squeal = synth.squealLoop(); }, () => { raw.scrub = synth.noiseLoop(1.7, [[420, 0.8, 1], [1100, 0.9, 0.9], [2600, 0.8, 0.45]], 0.3); },
+    () => { raw.road = synth.noiseLoop(1.9, [[62, 0.9, 1.6], [150, 0.8, 0.8], [520, 0.7, 0.16]], 0.18); }, () => { raw.wind = synth.noiseLoop(2.3, [[380, 0.6, 1], [900, 0.6, 0.5]]); },
+    () => { raw.spray = synth.noiseLoop(1.5, [[3300, 0.6, 1], [6500, 0.7, 0.8], [900, 0.8, 0.3]], 0.2); },
+    () => { raw.thud = synth.thud(); raw.knocks = [synth.knock(), synth.knock(), synth.knock()]; raw.click = synth.click(); raw.starter = synth.starter(); raw.whine = synth.whineLoop(); raw.echo = synth.streetEcho(); },
+  );
+  for (const k of ['snow', 'gravel', 'grass', 'kerb', 'scrape', 'breeze', 'town']) jobs.push(() => { raw[k] = synth[k + 'Loop'](); });
+  jobs.push(() => { raw.crowd = synth.crowd(false); }, () => { raw.cheer = synth.crowd(true); }, () => { raw.crunch = [synth.crunch(false), synth.crunch(false)]; }, () => { raw.smash = [synth.crunch(true)]; },
+    () => { raw.whump = synth.whump(); raw.ratchet = synth.ratchet(); raw.bird = synth.bird(); raw.lap = synth.chime([660, 880]); raw.best = synth.chime([660, 880, 1320]); });
+  const made = new Promise(done => {
+    const work = () => {
+      const t0 = performance.now();
+      while (jobs.length && performance.now() - t0 < 8) jobs.shift()();
+      api.renderMs += performance.now() - t0;
+      if (jobs.length) setTimeout(work, 0); else { bank = raw; done(); }
+    };
+    setTimeout(work, 0);
+  });
+
+  // ---------- Wire up the mixer ----------
+  function wire() {
+    if (live || !bank || !ctx) return;
+    const buffer = (...channels) => { const b = ctx.createBuffer(channels.length, channels[0].length, synth.RATE); channels.forEach((d, i) => b.copyToChannel(d, i)); return b; };
+    // A convolver only accepts a buffer at the sound card's own rate, which is 48000 on many computers, not 44100.
+    const matched = channels => {
+      const step = synth.RATE / ctx.sampleRate, n = Math.floor((channels[0].length - 1) / step), b = ctx.createBuffer(channels.length, n, ctx.sampleRate);
+      channels.forEach((d, c) => { const out = b.getChannelData(c); for (let i = 0; i < n; i++) { const x = i * step, k = Math.floor(x); out[i] = (d[k] + (d[k + 1] - d[k]) * (x - k)) * step; } });
+      return b;
+    };
+    const gain = (v, to) => { const g = ctx.createGain(); g.gain.value = v; g.connect(to); return g; };
+    const loop = (data, to, rate = 1) => { const s = ctx.createBufferSource(); s.buffer = buffer(data); s.loop = true; s.playbackRate.value = rate; s.connect(to); return s; };
+
+    // Everything runs into a compressor, then the volume, then a gentle ceiling that cannot clip.
+    const ceiling = ctx.createWaveShaper(), curve = new Float32Array(2049);
+    for (let i = 0; i < curve.length; i++) { const x = i / 1024 - 1, a = Math.abs(x); curve[i] = Math.sign(x) * (a < 0.6 ? a : 0.6 + 0.35 * Math.tanh((a - 0.6) / 0.35)); }
+    ceiling.curve = curve; ceiling.connect(ctx.destination);
+    const master = gain(muted ? 0 : volume, ceiling), comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -15; comp.knee.value = 10; comp.ratio.value = 4; comp.attack.value = 0.004; comp.release.value = 0.16; comp.connect(master);
+    const bus = gain(0.9, comp), echo = ctx.createConvolver(); echo.normalize = false; echo.buffer = matched(bank.echo); const echoBack = gain(PLACES[place].echo, bus); echo.connect(echoBack);
+    const wet = v => gain(v, echo);
+
+    // Engine: all loops start together and turn at the same engine speed, so they stay in step while they crossfade.
+    const engine = gain(0, bus); engine.connect(wet(0.16));
+    // The throttle opens the sound up: closed it is dull and distant, open it is bright. A late, quieter copy on each side makes it wide.
+    const tone = ctx.createBiquadFilter(); tone.type = 'lowpass'; tone.Q.value = 0.8; tone.frequency.value = 2000; tone.connect(engine);
+    if (ctx.createStereoPanner) for (const [late, side] of [[0.009, -0.8], [0.0136, 0.8]]) { const d = ctx.createDelay(0.05), pan = ctx.createStereoPanner(); d.delayTime.value = late; pan.pan.value = side; engine.connect(d); d.connect(pan); pan.connect(gain(0.3, bus)); }
+    const voices = [], sources = [];
+    for (const side of ['on', 'off']) bank[side].forEach((v, i) => { const g = gain(0, tone), s = loop(v.data, g, 850 / v.rpm); voices.push({ side, i, g: g.gain, s, rpm: v.rpm }); sources.push(s); });
+
+    const part = (data, sendLevel, rate = 1) => { const g = gain(0, bus); if (sendLevel) g.connect(wet(sendLevel)); const s = loop(data, g, rate); sources.push(s); return { g: g.gain, rate: s.playbackRate }; };
+    // Pops go round the compressor, which would squash them, and straight to the volume control.
+    const popBus = gain(LEVEL.pops, master); popBus.connect(wet(0.34));
+    const hitBus = gain(1, bus); hitBus.connect(wet(0.2));
+    live = {
+      master, engine: engine.gain, tone: tone.frequency, voices, popBus, hitBus,
+      rear: part(bank.squeal, 0.14), front: part(bank.squeal, 0.1, 1.2), scrub: part(bank.scrub, 0.08), road: part(bank.road, 0), wind: part(bank.wind, 0), spray: part(bank.spray, 0), whine: part(bank.whine, 0.05), starter: buffer(bank.starter),
+      pops: Object.fromEntries(Object.entries(bank.pops).map(([k, list]) => [k, list.map(d => buffer(d))])),
+      ...Object.fromEntries(['snow', 'gravel', 'grass', 'kerb', 'breeze', 'town'].map(k => [k, part(bank[k], 0)])), scrape: part(bank.scrape, 0.2), crowd: part(bank.crowd, 0.1), echoBack: echoBack.gain,
+      ...Object.fromEntries(['cheer', 'whump', 'ratchet', 'bird', 'lap', 'best'].map(k => [k, buffer(bank[k])])), crunch: bank.crunch.map(d => buffer(d)), smash: bank.smash.map(d => buffer(d)),
+      thud: buffer(bank.thud), knocks: bank.knocks.map(d => buffer(d)), click: buffer(bank.click),
+    };
+    const at = ctx.currentTime + 0.02; for (const s of sources) s.start(at);
+    api.ready = true;
+  }
+  const slide = (param, value, time = 0.03) => param.setTargetAtTime(value, ctx.currentTime, time);
+  function play(buf, level, rate, to, delay = 0, pan = 0) {
+    const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = buf; s.playbackRate.value = rate; g.gain.value = level; s.connect(g);
+    let end = g; if (pan && ctx.createStereoPanner) { end = ctx.createStereoPanner(); end.pan.value = pan; g.connect(end); }
+    end.connect(to); s.onended = () => { s.disconnect(); g.disconnect(); end.disconnect(); }; s.start(ctx.currentTime + delay);
+  }
+
+  // ---------- Popcorn ----------
+  let hot = 0, crackle = 0, fire = 0, lastShift = 0, lastGear = 0, load = 0, stutter = 0, volley = [], duck = 0;
+  function firePop(kind, strength) {
+    const list = live.pops[kind], level = strength * (kind === 'bang' ? 1 : kind === 'crack' ? 0.78 : 0.6);
+    play(list[Math.random() * list.length | 0], level, 0.86 + Math.random() * 0.32, live.popBus, 0, (Math.random() - 0.5) * 0.3);
+    duck = Math.max(duck, clamp(strength) * (kind === 'gurgle' ? 0.3 : 0.6));      // the engine steps back for a moment, so the pop stands out
+    onPop(clamp(strength * (kind === 'bang' ? 1.1 : kind === 'crack' ? 0.8 : 0.35)));
+  }
+  function popcorn(dt, car, input) {
+    const gas = car.throttle, rpm = car.rpm;
+    // Hard driving leaves fuel in the hot exhaust; lifting off sets it alight.
+    if (gas > 0.5 && rpm > 2700) hot = Math.min(1, hot + dt * 1.9);
+    if (gas < 0.3) {
+      if (hot > 0.15 && rpm > 2900) {
+        crackle = hot * ramp(2000, 5600, rpm); hot = 0;
+        if (Math.random() < 0.55 + 0.45 * crackle) volley.push([0, 'bang', 0.6 + 0.4 * crackle]);
+      }
+    } else if (gas > 0.5) crackle = 0;
+    if (crackle > 0) {
+      crackle = rpm < 1900 ? 0 : crackle * Math.exp(-dt / 0.75);
+      fire += dt * (36 * crackle ** 1.2 + (rpm > 2300 ? 1.8 : 0)) * (0.35 + 0.65 * ramp(1900, 3800, rpm)) * -Math.log(1 - Math.random() * 0.999);
+      if (fire >= 1) {
+        fire = 0; const r = Math.random(), s = 0.34 + 0.45 * Math.random() + 0.3 * crackle;
+        firePop(r < 0.52 ? 'crack' : r < 0.52 + 0.24 * crackle ? 'bang' : 'gurgle', Math.min(1, s)); return;
+      }
+      if (crackle < 0.012) crackle = 0;
+    }
+    // A bang or two on each change of gear.
+    if (car.shift > 0 && lastShift === 0) {
+      const up = car.gear > lastGear; play(live.click, LEVEL.click, 0.92 + Math.random() * 0.16, live.hitBus);
+      if (up && input.gas > 0.5) { volley.push([0.03, 'bang', 0.6 + Math.random() * 0.2]); if (Math.random() < 0.5) volley.push([0.07 + Math.random() * 0.03, 'crack', 0.7]); if (Math.random() < 0.35) volley.push([0.13, 'crack', 0.45]); }
+      else if (!up && rpm > 2600) volley.push([0.04, 'crack', 0.45]);
+    }
+    lastShift = car.shift; lastGear = car.gear;
+    // On the limiter the ignition cuts in and out.
+    if (rpm > 6480 && input.gas > 0.5) { stutter += dt * 15; if (stutter > 1) { stutter -= 1; volley.push([0, Math.random() < 0.3 ? 'bang' : 'crack', 0.45 + Math.random() * 0.35]); } } else stutter = 0;
+    volley = volley.filter(v => { v[0] -= dt; if (v[0] <= 0) firePop(v[1], v[2]); return v[0] > 0; });
+  }
+
+  // ---------- Key in the lock ----------
+  // `age` counts from the first frame with sound: the starter turns, the engine catches, flares and settles.
+  let age = 0, turned = false, heard = 850; const CATCH = 0.62;
+  // ---------- Called every frame ----------
+  api.update = (dt, car, input = {}, { wet = 0, speed = Math.hypot(car.u, car.v), snow = 0, ice = 0, gravel = 0, grass = 0, kerb = 0, crowd = 0, air = 0 } = {}) => {
+    if (!live || paused || !(dt > 0)) return;
+    if (!turned) { turned = true; play(live.starter, LEVEL.starter, 1, live.hitBus); } age += dt;
+    const caught = ramp(CATCH, CATCH + 0.07, age), flare = age > CATCH ? 1750 * (1 - Math.exp(-(age - CATCH) / 0.06)) * Math.exp(-(age - CATCH) / 0.32) : 0;
+    // The ear hears a heavy flywheel: the revs glide, they never jump.
+    heard += (Math.max(car.rpm, 850 + flare) - heard) * (1 - Math.exp(-dt * 13));
+    sway += ((Math.random() - 0.5) * 60 - sway) * (1 - Math.exp(-dt * 7));       // an engine never idles perfectly evenly
+    const rpm = clamp(heard + sway * (1 - ramp(900, 1800, heard)), 700, 6900), cutting = car.shift > 0 || (stutter > 0 && stutter < 0.45);
+    load += ((cutting ? 0 : car.throttle) - load) * (1 - Math.exp(-dt * 20));
+    // Two neighbouring loops share the current engine speed.
+    let k = 0; while (k < STEPS.length - 2 && rpm > STEPS[k + 1]) k++;
+    const t = ramp(STEPS[k], STEPS[k + 1], rpm), on = Math.min(1, load * 1.15);
+    for (const v of live.voices) {
+      const near = v.i === k ? 1 - t : v.i === k + 1 ? t : 0;
+      slide(v.g, near * (v.side === 'on' ? on : 1 - on), 0.018); slide(v.s.playbackRate, rpm / v.rpm, 0.02);
+    }
+    const rev = ramp(700, 6600, rpm); slide(live.engine, caught * LEVEL.engine * 0.9 * (0.44 + 0.56 * rev ** 0.9) * (0.50 + 0.50 * on) * (1 - duck), 0.012); duck *= Math.exp(-dt / 0.09);
+    slide(live.tone, 1500 + 2200 * rev + (2600 + 7500 * rev) * on, on > 0.5 ? 0.05 : 0.09);
+
+    // Tyres: a squeal that climbs with the slide and turns to a roar when the wheels really spin.
+    const down = 1 - clamp(air), dry = (1 - 0.85 * clamp(wet)) * (1 - clamp(gravel + grass)) * down, stop = (input.brake > 0.3 && car.u > 2 ? 1 : 0) * ramp(5, 9.5, -(car.ax ?? 0)),      // tyres at their limit under hard braking
+      rs = car.rearSlip, fs = car.frontSlip, moving = ramp(0.5, 3, Math.max(speed, rs));
+    slide(live.rear.g, LEVEL.squeal * dry * moving * ramp(1.6, 6.5, rs) ** 0.8 * (1 - 0.35 * ramp(10, 22, rs)), 0.05);
+    slide(live.rear.rate, 0.82 + 0.26 * ramp(1.5, 11, rs) + 0.08 * ramp(5, 30, speed) - 0.1 * ramp(13, 26, rs), 0.09);
+    slide(live.front.g, LEVEL.squeal * dry * moving * Math.max(0.6 * ramp(2.2, 7, fs), 0.26 * stop), 0.05);
+    slide(live.front.rate, 1.08 + 0.24 * ramp(2, 10, fs), 0.09);
+    slide(live.scrub.g, LEVEL.scrub * moving * down * (1 - 0.5 * wet) * Math.max(ramp(1, 13, rs + fs * 0.5), 0.55 * stop), 0.06); slide(live.scrub.rate, 0.8 + 0.5 * ramp(0, 20, rs), 0.1);
+    slide(live.road.g, LEVEL.road * down * (1 - 0.5 * snow) * ramp(0.5, 32, speed) ** 0.8, 0.1); slide(live.road.rate, 0.75 + 0.6 * ramp(0, 45, speed), 0.1);
+    slide(live.wind.g, LEVEL.wind * ramp(6, 52, speed) ** 1.6, 0.15); slide(live.wind.rate, 0.8 + 0.5 * ramp(5, 50, speed), 0.15);
+    const whine = ramp(3, 34, speed); slide(live.whine.g, LEVEL.whine * whine * (0.35 + 0.65 * on), 0.08); slide(live.whine.rate, 0.35 + 2.1 * ramp(0, 45, speed), 0.05);
+    slide(live.spray.g, LEVEL.spray * clamp(wet) * ramp(1, 18, speed + rs * 0.6), 0.05);
+    // The ground under the wheels. A sliding wheel is louder than a rolling one.
+    const busy = ramp(0.4, 20, speed + rs * 0.7) ** 0.7, quick = 0.72 + 0.6 * ramp(0, 34, speed + rs * 0.5);
+    slide(live.snow.g, LEVEL.snow * snow * (1 - 0.85 * ice) * down * busy, 0.05); slide(live.snow.rate, quick, 0.08);
+    slide(live.gravel.g, LEVEL.gravel * gravel * busy, 0.04); slide(live.gravel.rate, quick, 0.08);
+    slide(live.grass.g, LEVEL.grass * grass * busy, 0.05); slide(live.grass.rate, quick, 0.08);
+    slide(live.kerb.g, LEVEL.kerb * kerb * ramp(0.5, 9, speed), 0.015); slide(live.kerb.rate, clamp(speed / 0.9 / 12, 0.2, 3.4), 0.03);
+    slide(live.scrape.g, LEVEL.scrape * rub, 0.025); slide(live.scrape.rate, 0.75 + 0.5 * ramp(2, 35, speed), 0.06); rub *= Math.exp(-dt / 0.07);
+    // The place: town hum or wind, people in the grandstand, now and then a bird.
+    for (const k of ['breeze', 'town']) slide(live[k].g, PLACES[place].air === k ? LEVEL[k] : 0, 0.4);
+    slide(live.crowd.g, LEVEL.crowd * clamp(crowd) * (1 + joy), 0.2); joy *= Math.exp(-dt / 2);
+    if (place !== 'city' && (nextBird -= dt) < 0) { nextBird = 5 + Math.random() * 14; play(live.bird, LEVEL.bird * (0.4 + 0.6 * Math.random()), 0.9 + Math.random() * 0.25, live.hitBus, 0, Math.random() * 1.6 - 0.8); }
+    if (input.hand && !pulled && speed < 60) play(live.ratchet, LEVEL.ratchet, 0.95 + Math.random() * 0.1, live.hitBus); pulled = !!input.hand;
+    popcorn(dt, car, input);
+  };
+  let sway = 0, rub = 0, joy = 0, nextBird = 4, pulled = false;
+  api.place = id => { place = PLACES[id] ? id : 'city'; rub = joy = 0; if (live) slide(live.echoBack, PLACES[place].echo, 0.1); };
+  // Called while the car slides along something hard; metres a second.
+  api.scrape = v => { rub = Math.max(rub, ramp(1, 22, v) ** 0.7); };
+  api.lap = best => { if (!live || paused) return; play(best ? live.best : live.lap, LEVEL.chime, 1, live.hitBus); };
+  api.cheer = near => { if (!live || paused || !(near > 0.05)) return; joy = 1.5; play(live.cheer, LEVEL.cheer * near, 0.96 + Math.random() * 0.08, live.hitBus, 0, -0.3); };
+  let lastHit = -1, lastCone = -1;
+  // `soft` is a snow bank or a landing: a push without metal.
+  api.hit = (strength, soft = false) => {
+    if (!live || paused || !(strength > 0.03) || ctx.currentTime - lastHit < 0.09) return; lastHit = ctx.currentTime;
+    const s = clamp(strength), rate = 0.85 + Math.random() * 0.25 + 0.15 * (1 - s);
+    if (soft) { play(live.whump, LEVEL.whump * s ** 0.6, rate, live.hitBus); return; }
+    play(live.thud, LEVEL.hit * s ** 0.7, rate, live.hitBus);
+    if (s > 0.22) { const l = s > 0.75 ? live.smash : live.crunch; play(l[Math.random() * l.length | 0], LEVEL.crunch * ramp(0.15, 0.9, s), rate, live.hitBus); }
+  };
+  api.cone = strength => {
+    if (!live || paused || !(strength > 0) || ctx.currentTime - lastCone < 0.03) return; lastCone = ctx.currentTime;
+    play(live.knocks[Math.random() * 3 | 0], LEVEL.cone * (0.35 + 0.65 * clamp(strength)), 0.9 + Math.random() * 0.25, live.hitBus, 0, (Math.random() - 0.5) * 0.5);
+  };
+
+  // ---------- Controls ----------
+  api.start = async () => {
+    try {
+      if (!ctx) { const Ctx = globalThis.AudioContext ?? globalThis.webkitAudioContext; if (!Ctx) return; ctx = new Ctx({ latencyHint: 'interactive' }); }
+      if (!context && ctx.state !== 'running' && !paused) ctx.resume().catch(() => {});
+      if (started) return; started = true;
+      await made; wire();
+    } catch (e) { console.warn('Sound is not available:', e); }
+  };
+  const applyVolume = () => { if (live) slide(live.master.gain, muted ? 0 : volume, 0.02); };
+  api.setVolume = v => { volume = clamp(v); applyVolume(); };
+  api.toggleMute = () => { muted = !muted; applyVolume(); return muted; };
+  api.suspend = () => { paused = true; if (!context) ctx?.suspend().catch(() => {}); };
+  api.resume = () => { paused = false; if (!context) ctx?.resume().catch(() => {}); };
+  // Browsers may refuse or stop sound until the next click or key press, so every one of them tries again.
+  api.wake = () => { if (started && !paused && !context && ctx && ctx.state !== 'running') ctx.resume().catch(() => {}); };
+  api.made = made;
+  return api;
+}

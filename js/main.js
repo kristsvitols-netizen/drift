@@ -1,0 +1,478 @@
+import * as THREE from 'three';
+import { createGraphics } from './graphics.js';
+import { createSky } from './sky.js';
+import { createGroundMaterial, createPavementMaterial, puddleAt } from './surfaces.js';
+import { createSmoke, createSkids } from './effects.js';
+import { buildCity, SPAWN } from './city.js';
+import { createLaps, clockText } from './laps.js';
+import { createRacingLine } from './racing-line.js';
+import { buildCar } from './car.js';
+import { buildTourneo } from './car-tourneo.js';
+import { createTogether } from './together.js';
+import { createReflections } from './reflections.js';
+import { createFlames } from './flames.js';
+import { createSound } from './sound.js';
+import { createCar, step, CAR, DEFAULT_TUNE, useSpec } from './physics.js';
+
+const $ = id => document.getElementById(id), DEG = 180 / Math.PI;
+const calmMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// ---------- Scene ----------
+const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: false, powerPreference: 'high-performance' });
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(56, 1, 0.1, 1600);
+const lamps = [];
+// The cars are built when first chosen, then kept. `model` is the one being driven.
+const CARS = { e46: { name: 'E46 Compact', build: buildCar, wheel: .31, size: { half: .86, front: 2.05, back: -2.17 } }, tourneo: { name: 'Tourneo Connect', build: buildTourneo, wheel: .33, size: { half: .92, front: 2.2, back: -2.3 } } };
+let carId = 'e46'; try { const saved = localStorage.getItem('drift-car'); if (Object.hasOwn(CARS, saved)) carId = saved; } catch { /* storage is optional */ }
+let model = null, flames = null, reflections = null;
+const smoke = createSmoke(scene), skids = createSkids(scene);
+const graphics = createGraphics(renderer, scene, camera, { sky: createSky(), lamps });
+const hideFromPaint = [smoke.points];
+function takeCar(id) {
+  const K = CARS[id]; if (!K.model) { K.model = K.build(); scene.add(K.model.car); K.bodyY = K.model.body.position.y; K.flames = createFlames(K.model.body, K.model.pipes); hideFromPaint.push(K.model.car); K.reflections = createReflections(renderer, scene, K.model.car, hideFromPaint); }
+  for (const k of Object.values(CARS)) if (k.model) k.model.car.visible = k === K;
+  carId = id; ({ model, flames, reflections } = K); useSpec(id); for (const b of document.querySelectorAll('[data-car]')) b.setAttribute('aria-pressed', String(b.dataset.car === id));
+}
+takeCar(carId);
+let sound = null;
+try { sound = createSound({ onPop: p => flames.pop(p) }); } catch (e) { console.warn('No sound:', e); }
+
+// ---------- Maps: built when first chosen, then kept ----------
+const circuit = async (group, id) => { const [{ circuitBuilder }, plan] = await Promise.all([import('./circuit.js'), import(`./${id}-plan.js`)]); return circuitBuilder(plan.default)(group); };
+const winter = async (group, id) => { const [{ winterBuilder }, plan] = await Promise.all([import('./forest.js'), import(`./${id}-plan.js`)]); return winterBuilder(plan)(group, renderer); };
+const MAPS = {
+  city: { name: 'City', build: group => ({ ...buildCity(group, { groundMaterial: createGroundMaterial(), pavementMaterial: createPavementMaterial() }), spawn: SPAWN }) },
+  forest: { name: 'Winter forest', build: group => winter(group, 'forest') },
+  lake: { name: 'Frozen lake', build: group => winter(group, 'lake') },
+  circuit: { name: 'Race track', build: group => circuit(group, 'circuit') },
+  ring: { name: 'Rocket Bean Ring', build: group => circuit(group, 'ring') },
+  cauldron: { name: 'Raganas katls', build: group => circuit(group, 'cauldron') },
+};
+let city = null, cones = [], coneMesh = null, tall = [], laps = null, line = null, mapId = null, mapBusy = false;   // `city` is whichever map is showing
+async function useMap(id) {
+  if (mapBusy || id === mapId || !MAPS[id]) return;
+  mapBusy = true; const M = MAPS[id];
+  try {
+    if (!M.made) {
+      if (mapId) { note(`Building ${M.name}…`, 60000); await new Promise(r => setTimeout(r, 60)); }
+      const group = new THREE.Group(); group.visible = false; scene.add(group);
+      try { M.made = await M.build(group); M.group = group; } catch (e) { scene.remove(group); throw e; }
+      M.tall = M.made.boxes.filter(b => b.x1 - b.x0 > 3 && b.z1 - b.z0 > 3);
+      if (M.made.track) { 
+        const knots = (await import(`./line-${id}.js`)).default, line = M.line = createRacingLine(M.made.track, knots, id, M.made.groundY); line.group.userData.ground = true; group.add(line.group);
+        M.lapsOf = {}; hideFromPaint.push(line.group);
+        M.guide = dt => { const q = line.guide(dt, Math.hypot(car.u, car.v)); q.y = M.made.track.roadY?.(M.made.track.locate(q.x, q.z).s) ?? 0; return q; };
+      }
+    }
+    for (const m of Object.values(MAPS)) if (m.group) m.group.visible = m === M;
+    laps?.stop(); mapId = id; city = M.made; ({ cones, coneMesh } = city); tall = M.tall; line = M.line ?? null; takeLaps(); showAids(); sound?.place(id); lamps.splice(0, Infinity, ...city.lamps); mapImage = null; $('map').setAttribute('aria-label', M.name + ' map');
+    skids.clear(); skids.tint(city.snow ? 0x37465a : 0x0a0a0c); graphics.refresh(); reset(true); $('lap').hidden = !laps; showLap(true);
+    city.update?.(0, car.x, car.z); model.car.position.set(car.x, city.groundY(car.x, car.z), car.z); reflections.now();   // the car must be in its new place first, or its paint mirrors the wrong spot
+    $('note').classList.remove('on');
+    try { localStorage.setItem('drift-map', id); } catch { /* storage is optional */ }
+  } catch (e) { console.error(e); note(`${M.name} could not load. Check the connection and try again.`, 5000); } finally {
+    mapBusy = false; together.show(); for (const b of document.querySelectorAll('[data-map]')) b.setAttribute('aria-pressed', String(b.dataset.map === mapId));
+  }
+}
+// Each car has its own best laps and its own ghost.
+function takeLaps() {
+  const M = MAPS[mapId]; laps?.stop(); laps = null; if (!M.lapsOf) return;
+  if (!M.lapsOf[carId]) { const l = M.lapsOf[carId] = createLaps(scene, model.car, M.made.track, carId === 'e46' ? mapId : `${mapId}-${carId}`); hideFromPaint.push(l.ghost); l.guide = M.guide; }
+  laps = M.lapsOf[carId];
+}
+function useCar(id) {
+  if (id === carId || !CARS[id] || mapBusy) return; together.cancel(); const here = model.car.position.clone(); laps?.stop(); takeCar(id); model.car.position.copy(here);
+  if (city) { takeLaps(); showAids(); reset(true); showLap(true); lift.y = city.groundY(car.x, car.z); model.car.position.set(car.x, lift.y, car.z); model.car.rotation.set(0, car.h, 0); reflections.now(); }
+  if (started) note(CARS[id].name); try { localStorage.setItem('drift-car', id); } catch { /* storage is optional */ }
+}
+for (const b of document.querySelectorAll('[data-car]')) b.addEventListener('click', () => { useCar(b.dataset.car); b.blur(); });
+for (const b of document.querySelectorAll('[data-map]')) b.addEventListener('click', () => { useMap(b.dataset.map); b.blur(); });
+
+// On an upright phone the page is turned a quarter by the style sheet, so the size comes from the page and not from the window.
+function resize() { const w = document.body.offsetWidth, h = document.body.offsetHeight; if (w && h) graphics.resize(w, h); }
+addEventListener('resize', resize); resize();
+
+// ---------- Input ----------
+const KEYS = { ArrowUp: 'gas', KeyW: 'gas', ArrowDown: 'brake', KeyS: 'brake', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', Space: 'hand', ShiftLeft: 'clutch', ShiftRight: 'clutch', KeyE: 'clutch' };
+const down = { gas: new Set(), brake: new Set(), left: new Set(), right: new Set(), hand: new Set(), clutch: new Set() };
+const on = k => down[k].size ? 1 : 0;
+const releaseAll = () => { for (const s of Object.values(down)) s.clear(); };
+let started = false, paused = false;
+const start = () => { if (!started) { started = true; $('start').hidden = true; $('hud').hidden = false; camYaw = car.h; sound?.start(); } };
+addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const inPanel = e.target.closest?.('#tune, #duo');
+  if (e.code === 'Escape' && !$('tune').hidden) return toggleTune(); if (e.code === 'Escape' && !$('duo').hidden) return toggleDuo();
+  if (inPanel && (KEYS[e.code]?.length && (e.target.matches('input') && e.code.startsWith('Arrow') || e.target.matches('button') && e.code === 'Space') || e.code === 'Tab' || e.code === 'Enter')) return;
+  if (e.target.matches?.('button') && (e.code === 'Enter' || e.code === 'Space')) return;
+  if (e.code in KEYS) { e.preventDefault(); start(); down[KEYS[e.code]].add(e.code); return; }
+  if (e.repeat) return;
+  if (e.code === 'KeyR') reset();
+  else if (e.code === 'KeyN') { if (city) { const ids = Object.keys(MAPS); useMap(ids[(ids.indexOf(mapId) + 1) % ids.length]); }; }
+  else if (e.code === 'KeyT') toggleTune();
+  else if (e.code === 'KeyP') toggleDuo();
+  else if (e.code === 'KeyV') { const ids = Object.keys(CARS); useCar(ids[(ids.indexOf(carId) + 1) % ids.length]); }
+  else if (e.code === 'KeyM') mute();
+  else if (e.code === 'KeyG') setAid('ghost');
+  else if (e.code === 'KeyL') setAid('line');
+  else if (WORD_KEYS.includes(e.code)) setWord(WORD_KEYS.indexOf(e.code));
+  else if (e.code === 'KeyC') skids.clear();
+  else if (e.code === 'Enter') start();
+});
+addEventListener('keyup', e => { if (e.code in KEYS) down[KEYS[e.code]].delete(e.code); });
+for (const ev of ['pointerdown', 'pointerup', 'keydown']) addEventListener(ev, () => sound?.wake(), true);
+addEventListener('blur', releaseAll);
+document.addEventListener('visibilitychange', () => { paused = document.hidden; releaseAll(); if (started) paused ? sound?.suspend() : sound?.resume(); });
+// Phones that allow it get the whole screen, locked sideways. iPhones don't, and use the turned page instead.
+async function fillScreen() {
+  if (!matchMedia('(pointer: coarse)').matches || !document.fullscreenEnabled || document.fullscreenElement) return;
+  try { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); await screen.orientation?.lock?.('landscape'); } catch { /* not allowed here */ }
+}
+$('go').addEventListener('click', () => { fillScreen(); start(); $('view').focus(); });
+for (const b of document.querySelectorAll('[data-pad]')) {
+  const k = b.dataset.pad;
+  b.addEventListener('pointerdown', e => { e.preventDefault(); b.setPointerCapture(e.pointerId); down[k].add('p' + e.pointerId); });
+  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, e => down[k].delete('p' + e.pointerId));
+  b.addEventListener('contextmenu', e => e.preventDefault());
+}
+
+// ---------- Tuning panel ----------
+const tune = { ...DEFAULT_TUNE };
+const SLIDERS = [['power', 'Engine power', 0.8, 2.6], ['grip', 'Rear tyre grip', 0.7, 1.3], ['steer', 'Steering reach', 0.6, 1.5], ['help', 'Drift help', 0, 1]];
+try { const saved = JSON.parse(localStorage.getItem('drift-tune')); for (const [k, , lo, hi] of SLIDERS) if (saved?.[k] >= lo && saved[k] <= hi) tune[k] = saved[k]; } catch { /* first visit */ }
+$('sliders').innerHTML = SLIDERS.map(([k, name, lo, hi]) => `<label for="t-${k}">${name}<output id="o-${k}"></output></label><input id="t-${k}" type="range" min="${lo}" max="${hi}" step="0.05">`).join('');
+function showTune() { for (const [k] of SLIDERS) { $('t-' + k).value = tune[k]; $('o-' + k).textContent = Math.round(tune[k] / DEFAULT_TUNE[k] * 100) + '%'; } }
+function saveTune() { showTune(); try { localStorage.setItem('drift-tune', JSON.stringify(tune)); } catch { /* storage is optional */ } }
+for (const [k] of SLIDERS) { $('t-' + k).addEventListener('input', e => { tune[k] = +e.target.value; saveTune(); }); $('t-' + k).addEventListener('change', e => e.target.blur()); }
+showTune();
+function toggleTune() { const p = $('tune'); p.hidden = !p.hidden; if (!p.hidden) { $('duo').hidden = true; $('duo-btn').setAttribute('aria-expanded', 'false'); } $('tune-btn').setAttribute('aria-expanded', String(!p.hidden)); }
+$('tune-btn').addEventListener('click', e => { toggleTune(); e.currentTarget.blur(); });
+$('defaults').addEventListener('click', () => { Object.assign(tune, DEFAULT_TUNE); saveTune(); });
+$('copy').addEventListener('click', async () => {
+  const text = SLIDERS.map(([k, name]) => `${name} ${$('o-' + k).textContent}`).join(', ');
+  try { await navigator.clipboard.writeText(text); $('copied').textContent = 'Copied. Paste it in the chat.'; } catch { $('copied').textContent = text; }
+});
+// The twelve graphics steps, each on its own key, and the sound level.
+const WORD_KEYS = [...'1234567890'].map(d => 'Digit' + d).concat('Minus', 'Equal'), WORD_LABELS = [...'1234567890-='];
+$('words').innerHTML = graphics.words.map((w, i) => `<button id="w-${i}" aria-pressed="${w.on}"><b>${WORD_LABELS[i]}</b>${w.name}</button>`).join('');
+let noteTimer = 0;
+function note(message, ms = 1600) { $('note').textContent = message; $('note').classList.add('on'); clearTimeout(noteTimer); noteTimer = setTimeout(() => $('note').classList.remove('on'), ms); }
+function setWord(i) { const w = graphics.words[i]; w.set(!w.on); $('w-' + i).setAttribute('aria-pressed', String(w.on)); note(`${w.name} ${w.on ? 'on' : 'off'}`); }
+graphics.words.forEach((_, i) => $('w-' + i).addEventListener('click', e => { setWord(i); e.currentTarget.blur(); }));
+// Two helpers for learning the tracks: the racing line on the road, and the ghost car.
+const aids = { line: true, ghost: true }, AIDS = { line: 'Racing line', ghost: 'Ghost car' };
+try { const saved = JSON.parse(localStorage.getItem('drift-aids')); for (const k in aids) if (typeof saved?.[k] === 'boolean') aids[k] = saved[k]; } catch { /* first visit */ }
+function showAids() {
+  if (laps) laps.on = aids.ghost; if (line) line.group.visible = aids.line; $('legend').hidden = !(line && aids.line);
+  for (const k in aids) { $('aid-' + k).setAttribute('aria-pressed', String(aids[k])); $('aid-' + k).lastElementChild.textContent = aids[k] ? 'On' : 'Off'; }
+}
+function setAid(k) { aids[k] = !aids[k]; showAids(); note(`${AIDS[k]} ${aids[k] ? 'on' : 'off'}${line ? '' : '. You can see it on every map but the city'}`, line ? 1600 : 3500); try { localStorage.setItem('drift-aids', JSON.stringify(aids)); } catch { /* storage is optional */ } }
+for (const k in aids) $('aid-' + k).addEventListener('click', e => { setAid(k); e.currentTarget.blur(); });
+function mute() { const m = sound?.toggleMute(); $('mute').textContent = m ? 'Sound off' : 'Sound on'; $('mute').setAttribute('aria-pressed', String(!m)); note(m ? 'Sound off' : 'Sound on'); }
+$('mute').addEventListener('click', e => { mute(); e.currentTarget.blur(); });
+let volume = 0.8; try { const v = parseFloat(localStorage.getItem('drift-volume')); if (v >= 0 && v <= 1) volume = v; } catch { /* storage is optional */ }
+const setVolume = v => { volume = v; sound?.setVolume(v); $('o-volume').textContent = Math.round(v * 100) + '%'; };
+$('volume').value = volume; setVolume(volume);
+$('volume').addEventListener('input', e => { setVolume(+e.target.value); try { localStorage.setItem('drift-volume', String(volume)); } catch { /* storage is optional */ } });
+$('volume').addEventListener('change', e => e.target.blur());
+$('reset-btn').addEventListener('click', e => { reset(); e.currentTarget.blur(); });
+
+// ---------- Car state and collisions ----------
+let car, camYaw, spin = [0, 0], lean = { roll: 0, pitch: 0 };
+const ZERO = { steer: 0, gas: 0, brake: 0, hand: false, clutch: false };
+const air = { y: 0, vy: 0, up: 0, ground: 0 };
+// On a track the car goes back on the road where it is, still rolling, and the lap goes on.
+function reset(fresh = false) {
+  const T = city.track, here = T && !fresh && started ? T.locate(car.x, car.z).s : null;
+  if (here !== null) { const [x, z] = T.pathAt(here), [tx, tz] = T.dirAt(here); car = createCar(x, z, Math.atan2(tx, tz)); car.u = 8; car.wheel = 8 / CAR.wheelR; car.gear = 1; }
+  else { car = createCar(city.spawn.x, city.spawn.z, city.spawn.h); laps?.stop(); lapFirst = true; }
+  line?.restart(); camYaw = car.h; lean = { roll: 0, pitch: 0 }; Object.assign(air, { y: city.snow || city.hills ? level(car.x, car.z).y : 0, vy: 0, up: 0 }); air.ground = air.y; if (here !== null) return;
+  for (const c of cones) Object.assign(c, { x: c.home[0], z: c.home[1], y: 0, vx: 0, vz: 0, vy: 0, tilt: 0, yaw: 0, hit: false });
+  drawCones();
+}
+const cone3 = new THREE.Object3D();
+function drawCones() {
+  cones.forEach((c, i) => {
+    cone3.position.set(c.x, city.groundY(c.x, c.z) + c.y + Math.sin(c.tilt) * 0.2, c.z); cone3.rotation.set(c.tilt, c.yaw, 0, 'YXZ'); cone3.updateMatrix(); coneMesh.setMatrixAt(i, cone3.matrix);
+  });
+  coneMesh.instanceMatrix.needsUpdate = true;
+}
+const local = (px, pz) => { const dx = px - car.x, dz = pz - car.z, s = Math.sin(car.h), c = Math.cos(car.h); return [dx * c - dz * s, dx * s + dz * c]; };
+const world = (l, f) => { const s = Math.sin(car.h), c = Math.cos(car.h); return [car.x + f * s + l * c, car.z + f * c - l * s]; };
+let clock = 0, lastHit = 0;
+// Pushes the car out of something solid at (px, pz); (nx, nz) points from the obstacle to the car.
+// `solid` is false for deep snow.
+function bump(px, pz, nx, nz, depth, solid = true) {
+  car.x += nx * depth; car.z += nz * depth;
+  const s = Math.sin(car.h), c = Math.cos(car.h), rx = px - car.x, rz = pz - car.z;
+  let vx = s * car.u + c * car.v, vz = c * car.u - s * car.v;
+  const pvx = vx + car.r * rz, pvz = vz - car.r * rx, into = pvx * nx + pvz * nz;
+  if (into >= 0) return;
+  if (into < -0.8 && clock - lastHit > 0.15) { lastHit = clock; sound?.hit(Math.min(1, -into / 14), !!city.snow && solid === false); }
+  const hit = (dx, dz, amount) => {
+    const arm = rz * dx - rx * dz, j = amount / (1 / CAR.mass + arm * arm / CAR.inertia);
+    vx += j * dx / CAR.mass; vz += j * dz / CAR.mass; car.r += arm * j / CAR.inertia; return j;
+  };
+  hit(nx, nz, -1.25 * into);
+  const along = -pvx * nz + pvz * nx; if (solid) sound?.scrape(Math.abs(along));
+  hit(-nz, nx, -Math.sign(along) * Math.min(Math.abs(along), 0.2 * -into));
+  car.u = s * vx + c * vz; car.v = c * vx - s * vz;
+  if (Math.abs(car.r) > 3) car.r = Math.sign(car.r) * (3 + 1.6 * Math.tanh((Math.abs(car.r) - 3) / 3));   // bodywork crumples: a crash turns the car, it doesn't make it a spinning top
+}
+// Overlap between the car and an upright box: the axis with the least overlap says which way to push.
+function hitBox(b) {
+  const s = Math.sin(car.h), c = Math.cos(car.h), mid = (CAR.front + CAR.back) / 2, len = (CAR.front - CAR.back) / 2;
+  const cx = car.x + mid * s, cz = car.z + mid * c, bx = (b.x0 + b.x1) / 2, bz = (b.z0 + b.z1) / 2, hw = (b.x1 - b.x0) / 2, hd = (b.z1 - b.z0) / 2, dx = cx - bx, dz = cz - bz;
+  if (Math.abs(dx) > hw + 2.4 || Math.abs(dz) > hd + 2.4) return;
+  let best = Infinity, nx = 0, nz = 0, mine = false;
+  for (const [ax, az, own] of [[1, 0, false], [0, 1, false], [s, c, true], [c, -s, true]]) {
+    const reach = len * Math.abs(ax * s + az * c) + CAR.half * Math.abs(ax * c - az * s) + hw * Math.abs(ax) + hd * Math.abs(az), d = dx * ax + dz * az, over = reach - Math.abs(d);
+    if (over <= 0) return;
+    if (over < best - 1e-6) { best = over; const g = d < 0 ? -1 : 1; nx = ax * g; nz = az * g; mine = own; }
+  }
+  // Contact point: the car's corners furthest into the box, or the box corner furthest into the car.
+  const corners = mine ? [[b.x0, b.z0], [b.x0, b.z1], [b.x1, b.z0], [b.x1, b.z1]] : [world(CAR.half, CAR.front), world(-CAR.half, CAR.front), world(CAR.half, CAR.back), world(-CAR.half, CAR.back)];
+  const depth = corners.map(([x, z]) => (x * nx + z * nz) * (mine ? 1 : -1)), most = Math.max(...depth); let px = 0, pz = 0, n = 0;
+  corners.forEach(([x, z], i) => { if (depth[i] > most - 0.04) { px += x; pz += z; n++; } });
+  px /= n; pz /= n; if (!mine) { px = Math.min(b.x1, Math.max(b.x0, px)); pz = Math.min(b.z1, Math.max(b.z0, pz)); }
+  bump(px, pz, nx, nz, best);
+}
+function collide() {
+  for (const b of city.boxes) hitBox(b);
+  for (const p of city.circles) {
+    if (Math.abs(p.x - car.x) > 3 + p.r || Math.abs(p.z - car.z) > 3 + p.r) continue;
+    const [l, f] = local(p.x, p.z), cl = Math.min(CAR.half, Math.max(-CAR.half, l)), cf = Math.min(CAR.front, Math.max(CAR.back, f));
+    const [x, z] = world(cl, cf), dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz);
+    if (d < p.r) { if (d > 1e-4) bump(x, z, dx / d, dz / d, p.r - d); else { const e = Math.hypot(car.x - p.x, car.z - p.z) || 1; bump(p.x, p.z, (car.x - p.x) / e, (car.z - p.z) / e, 0.2); } }
+  }
+  if (city.outside) {                                // the barrier or the deep snow beside a track
+    // The corners that are in deepest are hit together, at the point between them. One by one they would send the car spinning.
+    const hits = [[CAR.half, CAR.front], [-CAR.half, CAR.front], [CAR.half, CAR.back], [-CAR.half, CAR.back]].map(([l, f]) => { const [x, z] = world(l, f); return { x, z, d: city.outside(x, z) }; }).filter(p => p.d > 0);
+    if (hits.length) {
+      const most = Math.max(...hits.map(p => p.d)), near = hits.filter(p => p.d > most - .12), x = near.reduce((a, p) => a + p.x, 0) / near.length, z = near.reduce((a, p) => a + p.z, 0) / near.length;
+      const gx = city.outside(x + .4, z) - city.outside(x - .4, z), gz = city.outside(x, z + .4) - city.outside(x, z - .4), g = Math.hypot(gx, gz); if (g > .05) bump(x, z, -gx / g, -gz / g, Math.min(.35, most), !city.snow);
+    }
+  }
+  const B = city.bounds; car.x = Math.min(B.x1 - .5, Math.max(B.x0 + .5, car.x)); car.z = Math.min(B.z1 - .5, Math.max(B.z0 + .5, car.z));
+}
+function moveCones(dt) {
+  let moved = false;
+  const s = Math.sin(car.h), c = Math.cos(car.h), vx = s * car.u + c * car.v, vz = c * car.u - s * car.v;
+  for (const k of cones) {
+    const [l, f] = local(k.x, k.z);
+    if (k.y < 0.5 && Math.abs(l) < CAR.half + 0.17 && f < CAR.front + 0.17 && f > CAR.back - 0.17) {
+      const px = vx + car.r * (k.z - car.z), pz = vz - car.r * (k.x - car.x), speed = Math.hypot(px, pz);
+      if (speed > 0.3) {
+        const side = Math.sign(l) || 1;
+        k.vx = px * 1.15 + c * side * speed * 0.25; k.vz = pz * 1.15 - s * side * speed * 0.25;
+        k.vy = Math.min(4.5, speed * 0.3); k.yaw = Math.atan2(k.vx, k.vz); if (!k.hit) sound?.cone(Math.min(1, speed / 14)); k.hit = true;
+      }
+    }
+    if (!k.hit) continue;
+    moved = true;
+    k.x += k.vx * dt; k.z += k.vz * dt; k.y += k.vy * dt; k.vy -= 9.8 * dt;
+    k.tilt = Math.min(Math.PI / 2, k.tilt + dt * 7);
+    if (k.y < 0) { k.y = 0; k.vy = k.vy < -1.5 ? -k.vy * 0.35 : 0; }
+    if (k.y === 0) { const m = Math.exp(-2.6 * dt); k.vx *= m; k.vz *= m; }
+    const B = city.bounds; if (k.x < B.x0 + .3 || k.x > B.x1 - .3) { k.x = Math.min(B.x1 - .3, Math.max(B.x0 + .3, k.x)); k.vx *= -.4; } if (k.z < B.z0 + .3 || k.z > B.z1 - .3) { k.z = Math.min(B.z1 - .3, Math.max(B.z0 + .3, k.z)); k.vz *= -.4; }
+    for (const b of tall) if (k.x > b.x0 && k.x < b.x1 && k.z > b.z0 && k.z < b.z1) { k.x -= k.vx * dt; k.z -= k.vz * dt; k.vx *= -.4; k.vz *= -.4; }
+    if (k.y === 0 && Math.hypot(k.vx, k.vz) < 0.05 && k.tilt > 1.5) k.hit = false;
+  }
+  if (moved) drawCones();
+}
+
+// The other player's car: like hitting a wall that moves, and each device moves only its own car, by half.
+function meet() {
+  for (const o of together.solids()) {
+    if (Math.abs(o.x - car.x) > 6 || Math.abs(o.z - car.z) > 6 || Math.abs(o.y - lift.y) > 1.4) continue;
+    const s = Math.sin(car.h), c = Math.cos(car.h), S = Math.sin(o.h), C = Math.cos(o.h), mine = [CAR.front - CAR.half, (CAR.front + CAR.back) / 2, CAR.back + CAR.half], theirs = [o.front - o.half, (o.front + o.back) / 2, o.back + o.half]; let most = 0, hit = null;
+    for (const f of mine) for (const g of theirs) { const ax = car.x + f * s, az = car.z + f * c, bx = o.x + g * S, bz = o.z + g * C, dx = ax - bx, dz = az - bz, d = Math.hypot(dx, dz) || 1e-3, deep = CAR.half + o.half - d; if (deep > most) { most = deep; hit = [ax - dx / d * CAR.half, az - dz / d * CAR.half, dx / d, dz / d]; } }
+    if (!hit) continue; const du = s * o.vx + c * o.vz, dv = c * o.vx - s * o.vz, was = [car.u, car.v, car.r]; car.u -= du; car.v -= dv; bump(hit[0], hit[1], hit[2], hit[3], most * .5); car.u += du; car.v += dv;
+    car.u = (car.u + was[0]) / 2; car.v = (car.v + was[1]) / 2; car.r = (car.r + was[2]) / 2;
+  }
+}
+
+// ---------- Main loop ----------
+const DT = 1 / 480;
+let left = 0, last = performance.now(), puffs = 0, shown = {};
+function text(id, v) { if (shown[id] !== v) { shown[id] = v; $(id).textContent = v; } }
+// Snow grips less than tarmac and ice less than snow. Over a crest the car can leave the ground, and then nothing grips.
+let steps = 0;                                       // counted across frames, so fast screens check walls just as often
+const now = {}; let lapFirst = true, deep = 0;
+// Take-off follows the smooth line of the road. The lumps of snow beside it only rock the car: they must never throw it up.
+const level = (x, z) => { if (city.hills) return { y: city.track.groundY(x, z), road: true }; const at = city.track.locate(x, z); return { y: city.track.roadY(at.s) * (1 - city.onIce(x, z)), road: Math.abs(at.d) < city.track.HALF - .2 }; };
+function snowDrive(dt) {
+  const { y, road } = level(car.x, car.z), was = air.up; deep = 0;
+  for (const [l, f] of [[.74, CAR.a], [-.74, CAR.a], [.74, -CAR.b], [-.74, -CAR.b]]) deep += city.deepSnow(...world(l, f)) / 4;
+  air.vy -= 9.8 * dt; air.y += air.vy * dt; const rise = road && city.onIce(car.x, car.z) === 0 ? Math.max(-6, Math.min(3.5, (y - air.ground) / dt)) : Math.min(0, (y - air.ground) / dt); air.ground = y;
+  if (air.y <= y) { if (was > .12 && rise - air.vy > 1.2) { sound?.hit(Math.min(.5, (rise - air.vy) / 9), true); lift.bump = Math.min(.09, (rise - air.vy) * .022); if (car.u > 5) for (let i = 0; i < 26; i++) { const [x, z] = world((Math.random() - .5) * 1.9, (Math.random() - .5) * 3.6); smoke.powder(x, y + .15, z, Math.sin(car.h) * car.u * .5, 1.4, Math.cos(car.h) * car.u * .5, .3); } } air.y = y; air.vy = Math.max(-5, rise); }
+  air.up = air.y - y; const off = Math.min(1, Math.max(0, (air.up - .03) / .07)), ice = city.onIce(car.x, car.z);
+  Object.assign(now, tune, { surface: (.66 - .24 * ice) * (1 - .97 * off) * (1 - .15 * deep), power: tune.power * (.74 - .14 * ice) });
+  if (!off) { const k = Math.exp(-deep * 1.1 * Math.min(1, .25 + Math.hypot(car.u, car.v) / 9) * dt);   // slow cars can dig themselves out
+     car.u *= k; car.v *= k; }
+}
+// On a dry track with hills the car follows the road, leaves it over the ramp and gets pulled down the slopes.
+function hillDrive(dt) {
+  const { y } = level(car.x, car.z), was = air.up; air.vy -= 9.8 * dt; air.y += air.vy * dt; const rise = Math.max(-6, Math.min(6.5, (y - air.ground) / dt)); air.ground = y;
+  if (air.y <= y) {
+    const drop = rise - air.vy; if (was > .1 && drop > 1.2) { sound?.hit(Math.min(.55, drop / 11), true); lift.bump = Math.min(.13, drop * .024); for (let i = 0; i < 14; i++) { const [x, z] = world((Math.random() - .5) * 1.7, (Math.random() - .5) * 3); smoke.dust(x, y + .1, z, Math.sin(car.h) * car.u * .4, .8, Math.cos(car.h) * car.u * .4, .16); } }
+    if (jumped > .45) note(`Jump: ${jumped.toFixed(1)} s, ${Math.hypot(car.x - leftAt[0], car.z - leftAt[1]).toFixed(0)} m`, 2600); jumped = 0; air.y = y; air.vy = Math.max(-6, rise);
+  } else if (air.y - y > .06) { if (!jumped) leftAt = [car.x, car.z]; jumped += dt; }
+  air.up = air.y - y; const fly = Math.min(1, Math.max(0, (air.up - .03) / .07)); now.surface *= 1 - .97 * fly; if (fly) return;
+  const g = (f, l) => { const [x, z] = world(l, f); return city.track.groundY(x, z); }; car.u -= 9.8 * dt * .8 * Math.max(-.2, Math.min(.2, (g(1.3, 0) - g(-1.3, 0)) / 2.6));
+}
+let jumped = 0, leftAt = [0, 0];
+// Grass is slippery and gravel slows the car down hard. Asphalt and kerbs grip fully.
+let off = 0, sunk = 0;
+function trackDrive(dt) {
+  off = sunk = 0; for (const [l, f] of [[.74, CAR.a], [-.74, CAR.a], [.74, -CAR.b], [-.74, -CAR.b]]) { const u = city.under(...world(l, f)); if (u) off += .25; if (u === 2) sunk += .25; }
+  Object.assign(now, tune, { surface: 1 - .42 * off + .04 * sunk });
+  if (city.hills && air.up > .06) return;
+  const speed = Math.hypot(car.u, car.v), k = Math.exp(-(off * .16 + sunk * Math.min(1.5, .2 + 9 / (speed + 6)) * Math.min(1, .12 + speed / 9)) * dt); if (speed > 1) { car.u *= k; car.v *= k; }
+}
+function advance(dt, input) {
+  if (!city.snow && !city.dry || now.surface === undefined) Object.assign(now, tune, { surface: 1 });
+  left += dt;
+  // Walls are checked every 1/120 s, so a fast car can't jump through one.
+  while (left >= DT) { step(car, input, DT, now); left -= DT; if (++steps % 4 === 0) { collide(); meet(); if (city.snow) snowDrive(DT * 4); else if (city.dry) { trackDrive(DT * 4); if (city.hills) hillDrive(DT * 4); } } }
+  moveCones(dt);
+}
+let sprayed = 0, wet = 0;
+// Every wheel throws up snow; a sliding one throws a lot more. On clean ice there is little to throw.
+function snowEffects(t, vx, vz, s, c, speed, rear, front, splash) {
+  if (air.up > .06) { for (let i = 0; i < 4; i++) skids.mark(i, 0, 0, 0); return; }
+  [[t, CAR.a, front], [-t, CAR.a, front], [t, -CAR.b, rear], [-t, -CAR.b, rear]].forEach(([l, f, slip], i) => {
+    const [x, z] = world(l, f), y = city.groundY(x, z), ice = city.onIce(x, z), bank = city.deepSnow(x, z);
+    skids.mark(i, x, z, Math.min(.55, .10 * Math.min(1, speed / 3) + slip * .07) * (1 - .55 * ice) * (1 - bank), y + .012);
+    if (!splash || speed + slip < 2.5) return;
+    const kick = i > 1 ? car.wheel * CAR.wheelR - car.u : 0, amount = (Math.min(1, speed / 24) * .35 + Math.min(1, slip / 9) * 1.5 + bank * Math.min(1, speed / 8) * 1.6) * (1 - .72 * ice);
+    for (let k = amount + Math.random(); k > 1; k--) smoke.powder(x + (Math.random() - .5) * .25, y + .12, z + (Math.random() - .5) * .25, vx * .42 - s * kick * .22, 1 + Math.min(2.6, (speed + slip) * .09) + bank * 1.4, vz * .42 - c * kick * .22, Math.min(.34, .09 + slip * .022 + bank * .14));
+  });
+}
+const nearCrowd = () => city.crowd ? Math.max(0, 1 - Math.hypot(car.x - city.crowd[0], car.z - city.crowd[1]) / 130) ** 1.5 : 0;
+function effects(dt, input) {
+  const s = Math.sin(car.h), c = Math.cos(car.h), vx = s * car.u + c * car.v, vz = c * car.u - s * car.v, t = CAR.track / 2, speed = Math.hypot(car.u, car.v);
+  const rear = Math.max(0, car.rearSlip - 2.2), front = Math.max(0, car.frontSlip - 3); wet = 0; sprayed += dt; const flying = city.hills && air.up > .06;
+  const splash = sprayed > 0.016; if (splash) sprayed = 0;
+  if (city.snow) { snowEffects(t, vx, vz, s, c, speed, rear, front, splash); smoke.update(dt); flames.update(dt); if (started) sound?.update(dt, car, input, { wet: .8, speed, snow: 1, ice: city.onIce(car.x, car.z), air: air.up > .06 ? 1 : 0 }); return; }
+  [[t, CAR.a, front], [-t, CAR.a, front], [t, -CAR.b, rear], [-t, -CAR.b, rear]].forEach(([l, f, slip], i) => {
+    const [x, z] = world(l, f), y = city.groundY(x, z), flat = y < 0.02, under = city.dry ? city.under(x, z) : 0, water = flat && !city.dry ? puddleAt(x, z) : 0; wet += under ? .2 : water / 4;
+    skids.mark(i, x, z, flying ? 0 : flat || city.dry ? Math.min(0.62, slip * 0.09) * (1 - water) * (under ? .6 : 1) : 0, city.dry ? y : 0);
+    // Off the road the tyres throw up earth and dust instead of smoke.
+    if (flying) return; if (under && splash && speed + slip > 4) { for (let k = 0; k < 2; k++) smoke.grit(x, y + .06, z, vx * .6, vz * .6); if (Math.random() < Math.min(.8, (speed + slip * 2) / 30)) smoke.dust(x, y + .15, z, vx * .35, .7 + under * .5, vz * .35, Math.min(.30, .05 + (speed + slip) * .006) * (under === 2 ? 1.5 : 1)); }
+    if (splash && water > 0.3 && speed + slip > 3) for (let k = 0; k < 2; k++) smoke.spray(x, 0.08, z, vx * 0.45, vz * 0.45, Math.min(0.6, 0.12 + (speed + slip) * 0.02));
+    if (splash && slip > 4 && Math.random() < 0.18) smoke.grit(x, y + 0.06, z, vx * 0.5, vz * 0.5);
+  });
+  puffs += Math.min(95, rear * 13) * (1 - 0.75 * wet) * (city.dry ? 1 - off : 1) * (flying ? 0 : 1) * dt;
+  while (puffs > 1) {
+    puffs--;
+    const [x, z] = world((Math.random() < .5 ? t : -t) + (Math.random() - .5) * .2, -CAR.b - .15), kick = car.wheel * CAR.wheelR - car.u;
+    smoke.puff(x, .16 + (city.hills ? city.groundY(x, z) : 0), z, vx * .35 - s * kick * .16, vz * .35 - c * kick * .16, Math.min(.42, .1 + rear * .03));
+  }
+  smoke.update(dt); flames.update(dt); if (!started) return;
+  const heard = { wet, speed, air: flying ? 1 : 0 };
+  if (city.dry) {
+    Object.assign(heard, { gravel: sunk, grass: Math.max(0, off - sunk), wet: 0 });
+    const T = city.track; heard.kerb = Math.min(1, [[t, CAR.a], [-t, CAR.a], [t, -CAR.b], [-t, -CAR.b]].reduce((q, [l, f]) => { const at = T.locate(...world(l, f)), a = Math.abs(at.d) - T.HALF; return q + (a > 0 && a < T.KERB ? T.kerbAt(at.s, at.d) * .5 : 0); }, 0));
+    heard.crowd = nearCrowd();
+  }
+  sound?.update(dt, car, input, heard);
+}
+// How far the camera can go back before a building is in the way.
+function clearBack(dx, dz, want) {
+  for (const b of tall) {
+    let near = 0, far = want + 0.6;
+    for (const [o, d, lo, hi] of [[car.x, dx, b.x0, b.x1], [car.z, dz, b.z0, b.z1]]) { if (Math.abs(d) < 1e-6) { if (o < lo || o > hi) near = Infinity; continue; } const p = (lo - o) / d, q = (hi - o) / d; near = Math.max(near, Math.min(p, q)); far = Math.min(far, Math.max(p, q)); }
+    if (near < far) want = Math.min(want, Math.max(2.6, near - 0.6));
+  }
+  return want;
+}
+const lift = { y: 0, pitch: 0, roll: 0, bump: 0, cam: 0, snow: 0, high: 0 }, map = $('map').getContext('2d'); let camBack = 6, mapInfo = null, mapImage = null;
+function drawMap() {
+  const size = 150;
+  if (!mapImage) { mapImage = document.createElement('canvas'); mapImage.width = mapImage.height = size * 2; mapInfo = city.minimap(mapImage.getContext('2d'), size * 2); }
+  map.clearRect(0, 0, size * 2, size * 2); map.drawImage(mapImage, 0, 0);
+  for (const [x, z, color] of together.dots()) { map.fillStyle = color; map.strokeStyle = '#1c1424'; map.lineWidth = 3; map.beginPath(); map.arc(mapInfo.ox + x * mapInfo.scale, mapInfo.oy + z * mapInfo.scale, 9, 0, 7); map.stroke(); map.fill(); }
+  map.save(); map.translate(mapInfo.ox + car.x * mapInfo.scale, mapInfo.oy + car.z * mapInfo.scale); map.rotate(Math.PI - car.h);
+  map.fillStyle = '#ff5a3c'; map.strokeStyle = '#fff6ee'; map.lineWidth = 3; map.beginPath(); map.moveTo(0, -13); map.lineTo(9, 11); map.lineTo(0, 6); map.lineTo(-9, 11); map.closePath(); map.stroke(); map.fill(); map.restore();
+}
+function lapEvent(e) { if (together.racing) { if (e === 'best' || e === 'lap') sound?.lap(e === 'best'); together.lap(e); return; } if (e === 'best' || e === 'lap') { sound?.lap(e === 'best'); sound?.cheer(nearCrowd() * (e === 'best' ? 1 : .5)); } if (e === 'best') note(`Best lap ${clockText(laps.best)}`, 3500); else if (e === 'lap') note(`Lap ${clockText(laps.last)}, ${(laps.last - laps.best).toFixed(2)} s behind your best`, 3500); else if (e === 'start') note(!laps.on ? 'Lap started' : laps.best ? 'Chase your best lap' : 'Lap started. Follow the ghost car', 2200); }
+function showLap(force) { if (!laps) return; if (force) shown.lap = shown.best = null; text('lap-time', laps.time === null ? '0:00.00' : clockText(laps.time)); const d = laps.gain; text('lap-gain', d === null ? '' : `${d < 0 ? '−' : '+'}${Math.abs(d).toFixed(1)}`); $('lap-gain').classList.toggle('slow', d > 0); text('lap-best', laps.best ? 'Best ' + clockText(laps.best) : 'Cross the line to start a lap'); }
+function draw(dt, input) {
+  const ease = k => 1 - Math.exp(-k * dt), t = CAR.track / 2;
+  const [fl, fr, rl, rr] = [[t, CAR.a], [-t, CAR.a], [t, -CAR.b], [-t, -CAR.b]].map(([l, f]) => city.groundY(...world(l, f)));
+  const soft = city.snow ? 16 - 12 * deep : 16, mean = (fl + fr + rl + rr) / 4;
+  if (city.snow || city.hills) { const y = level(car.x, car.z).y; lift.snow += (mean - y - lift.snow) * ease(soft); lift.y = y + air.up + lift.snow; } else lift.y += (mean - lift.y) * ease(18);
+  // In the air the car keeps the slope it left with and its nose sinks slowly.
+  if (city.hills && air.up > .06) lift.pitch += (.05 - lift.pitch) * ease(1.1); else lift.pitch += ((rl + rr - fl - fr) / 2 / (CAR.a + CAR.b) - lift.pitch) * ease(soft); lift.roll += ((fl + rl - fr - rr) / 2 / CAR.track - lift.roll) * ease(soft);
+  model.car.position.set(car.x, lift.y, car.z); model.car.rotation.set(lift.pitch, car.h, lift.roll, 'YXZ');
+  lean.roll += (car.ay * 0.0085 - lean.roll) * ease(8); lean.pitch += (-car.ax * 0.0065 - lean.pitch) * ease(8);
+  model.body.rotation.set(lean.pitch, 0, lean.roll); lift.bump *= 1 - ease(9); model.body.position.y = CARS[carId].bodyY - lift.bump;
+  spin[0] += car.u / CAR.wheelR * dt; spin[1] += car.wheel * dt;
+  model.wheels.forEach((w, i) => { w.spin.rotation.x = spin[i >> 1]; if (i < 2) w.pivot.rotation.y = car.steer; });
+  model.glow.value += (((car.reversing ? input.gas : input.brake) || input.hand ? 1 : 0) - model.glow.value) * ease(25);
+
+  // The camera looks partly where the car is going, so the slide is visible from behind.
+  const speed = Math.hypot(car.u, car.v), slide = speed > 3 && car.u > 0 ? Math.atan2(car.v, car.u) : 0;
+  let turn = car.h + slide * 0.6 - camYaw; turn = Math.atan2(Math.sin(turn), Math.cos(turn)); camYaw += turn * ease(5);
+  const narrow = camera.aspect < 0.8 ? 1.35 : 1, sx = Math.sin(camYaw), sz = Math.cos(camYaw);
+  const room = clearBack(-sx, -sz, (5.3 + speed * 0.035) * narrow); camBack = room < camBack ? room : camBack + (room - camBack) * ease(4);
+  const B = city.bounds, cx = Math.min(B.x1 + 1, Math.max(B.x0 - 1, car.x - sx * camBack)), cz = Math.min(B.z1 + 1, Math.max(B.z0 - 1, car.z - sz * camBack));
+  if (!started) {   // start screen: a front three-quarter view, with the car above the text
+    const [px, pz] = world(2.5, 4.9), wide = camera.aspect > 1.1, [tx, tz] = world(wide ? -1.35 : 0, wide ? .8 : 0);
+    camera.position.set(px, 1.05, pz); camera.lookAt(tx, wide ? 0.0 : -0.4, tz);
+  } else { lift.high += ((line && aids.line ? .85 : 0) - lift.high) * ease(2);   // a little higher, to see the line over the roof
+    camera.position.set(cx, lift.y + 1.8 * narrow + lift.high + Math.max(0, 5 - camBack) * .35, cz); camera.lookAt(car.x + sx * 2.5, 0.95 + lift.y, car.z + sz * 2.5); }
+  if (started && (city.snow || city.hills)) { const g = city.groundY(camera.position.x, camera.position.z) + .7; if (camera.position.y < g) camera.position.y = g; }
+  // The camera tilts into the slide and trembles a little at speed.
+  if (started && !calmMotion) { lift.cam += (-slide * .055 - lift.cam) * ease(4); camera.rotateZ(lift.cam); const q = Math.min(1, Math.max(0, speed - 16) / 24) * .0035; camera.rotateX(Math.sin(clock * 47) * q); camera.rotateY(Math.sin(clock * 39 + 1) * q); }
+  if (!calmMotion) { const f = 56 + Math.min(12, speed * 0.28); if (Math.abs(f - camera.fov) > .02) { camera.fov += (f - camera.fov) * ease(3); camera.updateProjectionMatrix(); } }
+
+  text('kmh', String(Math.round(speed * 3.6)));
+  text('gear', input.clutch ? 'N' : car.reversing ? 'R' : String(car.gear + 1));
+  const angle = Math.round(Math.abs(car.slipAngle) * DEG), sliding = angle >= 10 && speed > 4 && car.u > 0;
+  if (sliding) text('angle', angle + '°'); $('drift').classList.toggle('on', sliding);
+  $('rev').style.transform = `scaleX(${Math.min(1, car.rpm / CAR.redline).toFixed(3)})`; $('rev').classList.toggle('hot', car.rpm > 6000);
+  if (started) drawMap();
+  city.update?.(dt, car.x, car.z); if (line) {
+    line.update(car.x, car.z, speed); const over = speed - line.where(line.at + 2 + speed * .3).v, now = over > 1.8 ? 'brake' : over > -.6 ? 'ease' : 'gas';   // a moment ahead, so there is time to react
+    if (shown.advice !== now) { shown.advice = now; for (const e of $('legend').children) e.classList.toggle('on', e.dataset.do === now); }
+  }
+  if (laps) { laps.on = aids.ghost && !together.race; if (started) lapEvent(laps.update(dt, car.x, lift.y, car.z, car.h, lapFirst)); lapFirst = false; showLap(); }
+  together.update(dt, (...a) => smoke.puff(a[0], a[1], a[2], a[3], a[4], a[5]));
+  reflections.update();
+  graphics.render(dt, { car, carObject: model.car, lights: 1, onMirror: city.onMirror, mirrored: !city.mirrorNear || city.mirrorNear(camera.position.x, camera.position.z) }); skids.flushed();
+}
+// Before a race starts the car stays on the line, but you can hold the clutch and rev.
+const inputNow = () => started && together.held ? { steer: on('left') - on('right'), gas: on('gas'), brake: 0, hand: true, clutch: !!on('clutch') } : started ? { steer: on('left') - on('right'), gas: on('gas'), brake: on('brake'), hand: !!on('hand'), clutch: !!on('clutch') } : ZERO;
+// On a slow computer the picture gets smaller first. If that isn't enough, the costliest steps go off one by one.
+let slowTime = 0, slowFrames = 0; const costly = [6, 9, 3];
+function easeLoad(ms) {
+  if (!started || ms > 250 || graphics.quality.scale > 0.51) { slowTime = slowFrames = 0; return; }
+  slowTime += ms; if (++slowFrames < 90) return;
+  if (slowTime / slowFrames > 28) { const i = costly.find(k => graphics.words[k].on); if (i !== undefined) setWord(i); }
+  slowTime = slowFrames = 0;
+}
+function frame(now) {
+  easeLoad(now - last);
+  const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
+  if (!paused && city && !mapBusy) { const input = inputNow(); clock += dt; advance(dt, input); effects(dt, input); draw(dt, input); }
+  requestAnimationFrame(frame);
+}
+const together = createTogether({
+  scene, hide: hideFromPaint, cars: CARS, maps: MAPS, note, go: useMap, clock: clockText, look: () => reflections.map, beep: last => sound?.lap(last),
+  where() { if (!car || !city) return { map: null }; const s = Math.sin(car.h), c = Math.cos(car.h), T = city.track; return { map: mapId, car: carId, track: !!T, part: T ? ((T.locate(car.x, car.z).s - T.START) % T.LEN + T.LEN) % T.LEN / T.LEN : 0,
+    x: car.x, y: lift.y, z: car.z, h: car.h, pitch: lift.pitch + lean.pitch, roll: lift.roll + lean.roll, steer: car.steer, u: car.u, vx: s * car.u + c * car.v, vz: c * car.u - s * car.v, r: car.r, slip: car.rearSlip, brake: model.glow.value > .5 }; },
+  // Side by side behind the line, two in each row.
+  line(n) { start(); reset(true); const [x, z] = world(n % 2 ? -1.9 : 1.9, -7 * (n >> 1)); car.x = x; car.z = z; air.y = air.ground = city.groundY(x, z); },
+});
+function toggleDuo() { const p = $('duo'); p.hidden = !p.hidden; if (!p.hidden && !$('tune').hidden) toggleTune(); $('duo-btn').setAttribute('aria-expanded', String(!p.hidden)); together.show(); }
+$('duo-btn').addEventListener('click', e => { toggleDuo(); e.currentTarget.blur(); });
+$('two').addEventListener('click', e => { fillScreen(); start(); if ($('duo').hidden) toggleDuo(); together.join(); e.currentTarget.blur(); $('view').focus(); });
+let first = 'city'; try { const saved = localStorage.getItem('drift-map'); if (Object.hasOwn(MAPS, saved)) first = saved; } catch { /* storage is optional */ }
+await useMap(first); if (!city) await useMap('city'); document.body.classList.add('ready');
+window.drift = { get car() { return car; }, tune, scene, camera, renderer, graphics, get city() { return city; }, get laps() { return laps; }, get line() { return line; }, air, useMap, reset, sound, get flames() { return flames; }, get model() { return model; }, start, useCar, get carId() { return carId; }, together,
+  frame(dt, input) { const i = { ...ZERO, ...input }; clock += dt; advance(dt, i); effects(dt, i); },
+  // Runs the game without waiting for real time; used by the tests.
+  sim(secs, input, show = 1) { start(); const i = { ...ZERO, ...input }; for (let t = 0; t < secs; t += 1 / 60) { clock += 1 / 60; advance(1 / 60, i); effects(1 / 60, i); } for (let k = 0; k < show; k++) draw(1 / 60, i); } };
+requestAnimationFrame(frame);
