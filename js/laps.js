@@ -45,23 +45,13 @@ export function createLaps(scene, car, track, name) {
         running = true; time = 0; rec = [x, y, z, h]; since = 0; next = 0; pace = 0; paceAt = 0; gain = null;
       } else if (before < .1 && p > .9) { running = false; }       // backwards over the line
       before = p;
-<<<<<<< HEAD
-      const f = time / STEP, i = Math.floor(f) * 4, k = f - Math.floor(f); ghost.visible = false;
-      if (running && best && this.on && i + 7 < best.path.length) {
-        const g = j => best.path[i + j] + (best.path[i + 4 + j] - best.path[i + j]) * k, turn = Math.atan2(Math.sin(best.path[i + 7] - best.path[i + 3]), Math.cos(best.path[i + 7] - best.path[i + 3]));
-        place(g(0), g(1), g(2), best.path[i + 3] + turn * k, x, z);
-      } else if (!best && this.on && guide) { const q = guide(dt); place(q.x, q.y, q.z, q.h, x, z); }
-      if (running && best) {   // where was the best lap when it was here?
-        while ((pace + 1) * 4 < best.path.length && (paceAt = progress(best.path[pace * 4], best.path[pace * 4 + 2], paceAt)) < p && (pace < 40 || p > .02)) pace++;
-=======
       const f = time / STEP, i = Math.floor(f) * 4, k = f - Math.floor(f), chase = rival ?? best; ghost.visible = false; if (rival) rival.body.ghost.visible = false;
       if (running && chase && this.on && i + 7 < chase.path.length) {
         const g = j => chase.path[i + j] + (chase.path[i + 4 + j] - chase.path[i + j]) * k, turn = Math.atan2(Math.sin(chase.path[i + 7] - chase.path[i + 3]), Math.cos(chase.path[i + 7] - chase.path[i + 3]));
         (rival ? rival.body.place : place)(g(0), g(1), g(2), chase.path[i + 3] + turn * k, x, z);
       } else if (!chase && this.on && guide) { const q = guide(dt); place(q.x, q.y, q.z, q.h, x, z); }
       if (running && chase) {   // where was that lap when it was here?
-        while ((pace + 1) * 4 < chase.path.length && progress(chase.path[pace * 4], chase.path[pace * 4 + 2]) < p && (pace < 40 || p > .02)) pace++;
->>>>>>> origin/main
+        while ((pace + 1) * 4 < chase.path.length && (paceAt = progress(chase.path[pace * 4], chase.path[pace * 4 + 2], paceAt)) < p && (pace < 40 || p > .02)) pace++;
         gain = time > 2 ? time - pace * STEP : null;
       }
       return event;
