@@ -41,8 +41,8 @@ export function createFlow(game) {
   function side(id) { for (const s of SIDES) $(s).hidden = s !== id; if (id === 'duo') game.together().show(); if (id === 'spots') spotList(); if (id === 'records') { game.shared.call(); recordList(); } if (id) $(id).querySelector('[data-close]').focus({ preventScroll: true }); }
   const openSide = () => SIDES.find(s => !$(s).hidden) ?? null;
   function show(name) {
-    screen = name; document.body.dataset.screen = name; for (const s of ['menu', 'pause', 'result']) $(s).hidden = s !== name; $('hud').hidden = name === 'menu'; side(null);
-    if (name === 'menu') { cardOf = null; cards(); $('go').focus({ preventScroll: true }); } if (name === 'pause') $('resume').focus({ preventScroll: true }); if (name === 'result') $('again').focus({ preventScroll: true }); if (name === 'drive') $('view').focus({ preventScroll: true });
+    screen = name; document.body.dataset.screen = name; for (const s of ['menu', 'pause', 'result', 'photo']) $(s).hidden = s !== name; game.photo?.(name === 'photo'); $('hud').hidden = name === 'menu'; side(null);
+    if (name === 'menu') { cardOf = null; cards(); $('go').focus({ preventScroll: true }); } if (name === 'pause') $('resume').focus({ preventScroll: true }); if (name === 'result') $('again').focus({ preventScroll: true }); if (name === 'photo') $('photo-save').focus({ preventScroll: true }); if (name === 'drive') $('view').focus({ preventScroll: true });
   }
 
   // ---------- The start screen ----------
@@ -119,7 +119,9 @@ export function createFlow(game) {
   }
   function drive() { if (screen === 'menu') { mode = 'free'; begin(); } else show('drive'); }       // straight to driving, also for two players
   function menu() { round = null; clearSlide(); spots.leave(); $('count').hidden = $('race').hidden = true; game.leave(); show('menu'); }
-  function pause() { if (screen === 'drive' && !round?.over) { $('pause-title').textContent = game.together().state === 'on' ? 'Menu' : 'Paused'; $('again-p').hidden = !!game.together().racing; show('pause'); } else if (screen === 'pause') show('drive'); }
+  function pause() { if (screen === 'drive' && !round?.over) { $('pause-title').textContent = game.together().state === 'on' ? 'Menu' : 'Paused'; $('again-p').hidden = !!game.together().racing; $('photo-p').hidden = game.together().state === 'on'; show('pause'); } else if (screen === 'photo') show('pause'); else if (screen === 'pause') show('drive'); }
+  // Photo mode stops the world, which can't be done to other players. It ends on the pause screen, so that nobody is thrown back into the middle of a slide.
+  function photo() { if (screen === 'photo') return pause(); if (screen !== 'drive' && screen !== 'pause' || round?.over) return; if (game.together().state === 'on') return game.note('Photo mode works when you drive alone', 2500); if (screen === 'drive') pause(); show('photo'); }
   async function next() { const ids = Object.keys(game.maps).filter(id => !byLap(mode) || !noLap(id)), to = ids[(ids.indexOf(game.mapId) + 1) % ids.length]; await game.useMap(to); begin(); }
   function finish(title, big, medal, words, facts) {
     $('res-title').textContent = title; $('big').textContent = big; $('res-medal').hidden = !medal; $('res-medal').dataset.m = medal; $('res-text').textContent = words;
@@ -200,10 +202,10 @@ export function createFlow(game) {
 
   // ---------- Buttons ----------
   $('go').addEventListener('click', () => { game.fill(); begin(); });
-  $('pause-btn').addEventListener('click', pause); $('resume').addEventListener('click', () => show('drive')); $('to-menu').addEventListener('click', menu); $('res-menu').addEventListener('click', menu);
+  $('pause-btn').addEventListener('click', pause); $('photo-btn').addEventListener('click', photo); $('photo-p').addEventListener('click', photo); $('resume').addEventListener('click', () => show('drive')); $('to-menu').addEventListener('click', menu); $('res-menu').addEventListener('click', menu);
   $('again-p').addEventListener('click', begin); $('again').addEventListener('click', () => { const T = game.together(); if (round?.mode === 'race') { if (!T.start()) begin(); } else begin(); }); $('next').addEventListener('click', next);
   for (const b of document.querySelectorAll('[data-open]')) b.addEventListener('click', () => side(b.dataset.open)); for (const b of document.querySelectorAll('[data-close]')) b.addEventListener('click', () => { side(null); refocus(); });
-  const refocus = () => $({ menu: 'go', pause: 'resume', result: 'again' }[screen] ?? 'view').focus({ preventScroll: true });
+  const refocus = () => $({ menu: 'go', pause: 'resume', result: 'again', photo: 'photo-save' }[screen] ?? 'view').focus({ preventScroll: true });
   $('duo-btn').addEventListener('click', () => side('duo')); $('two').addEventListener('click', () => { game.fill(); drive(); side('duo'); game.together().join(); });
 
   // ---------- What's new ----------
@@ -213,7 +215,7 @@ export function createFlow(game) {
     label(fresh); b.addEventListener('click', () => { side('news'); store('drift-news', NEWS[0].id); label(false); }); if (!fresh) store('drift-news', NEWS[0].id); }
 
   return {
-    modes: Object.keys(MODES), spots, begin, drive, menu, pause, lap, joker, smash, ram, wreck, fresh, crash, jump, update, cards, records, side, refocus, get screen() { return screen; }, get mode() { return mode; }, setMode, get round() { return round; }, get total() { return total; }, get openSide() { return openSide(); },
+    modes: Object.keys(MODES), spots, begin, drive, menu, pause, photo, lap, joker, smash, ram, wreck, fresh, crash, jump, update, cards, records, side, refocus, get screen() { return screen; }, get mode() { return mode; }, setMode, get round() { return round; }, get total() { return total; }, get openSide() { return openSide(); },
     get held() { return waiting(); }, get over() { return screen === 'result'; },
     // The map is ready; Drive may have been pressed while it was loading.
     ready() { cards(); if (wantGo) begin(); },

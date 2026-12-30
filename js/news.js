@@ -1,6 +1,7 @@
 // What changed, newest first. Add an entry with every update: the start screen shows the first one's date,
 // and lights up for players who have not seen it yet.
 export const NEWS = [
+  { id: 22, date: '30 December 2026', items: ['Photo mode: press Photo or the O key in the middle of a slide (on a phone Pause, then Take a photo), move the camera round the car and save the picture', 'The picture no longer gets blurrier after a pause'] },
   { id: 21, date: '30 December 2026', items: ['New start screen: a slanted bar with arrows for the car, game type and laps, the maps in a roll, and the rest of the picture is the car', 'Lap runs can be 3, 5 or 10 laps'] },
   { id: 20, date: '30 December 2026', items: ['New map: Derby arena. Smash stacks of Rocket Bean cardboard boxes and ram three other cars. Boxes burst into flaps and coffee beans, stacks topple, and new ones drop in when few are left', 'New there: Smash run. 90 seconds for points, with a multiplier for keeping a streak going, and its own records'] },
   { id: 19, date: '30 December 2026', items: ['RX Supercar: new four-wheel drive. It turns in with the gas on instead of running wide, and the handbrake starts a slide that gas pulls straight'] },
