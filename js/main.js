@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { createGraphics } from './graphics.js';
-import { createSky, MOOD_OF } from './sky.js';
+import { createSky, moodOf, otherTime, TIMES } from './sky.js';
 import { createGroundMaterial, createPavementMaterial, puddleAt, setWet } from './surfaces.js';
 import { createSmoke, createSkids } from './effects.js';
 import { buildCity, SPAWN } from './city.js';
@@ -49,7 +49,7 @@ function takeCar(id) {
 let sound = null;
 function voiceOf() { sound?.engine(...CARS[carId].voice); }
 takeCar(carId);
-try { sound = createSound({ onPop: p => { flames.pop(p); flow.spots.pop(); } }); } catch (e) { console.warn('No sound:', e); }
+try { sound = createSound({ onPop: p => { flames.pop(p); flow.pop(); } }); } catch (e) { console.warn('No sound:', e); }
 voiceOf();
 
 // ---------- Maps: built when first chosen, then kept ----------
@@ -73,10 +73,18 @@ const home = new THREE.Group(); home.userData.lamps = buildRoastery(home).lamps;
 function scenery() {
   home.visible = !started; for (const o of scene.children) if (o.isPoints || o.isMesh && o.userData.ground) o.visible = started;       // smoke and tyre marks stay on the map
   for (const m of Object.values(MAPS)) if (m.group) m.group.visible = started && m.made === city;
-  lamps.splice(0, Infinity, ...(started ? city?.lamps ?? [] : home.userData.lamps)); graphics.useMood(started ? MOOD_OF[mapId] : 'home'); graphics.refresh();
+  lamps.splice(0, Infinity, ...(started ? city?.lamps ?? [] : home.userData.lamps)); graphics.useMood(started ? moodOf(mapId, daytime.time) : 'home'); graphics.refresh();
   if (started) { if (city) { city.update?.(0, car.x, car.z); model.car.position.set(car.x, city.groundY(car.x, car.z), car.z); model.car.rotation.set(0, car.h, 0); } } else { const { x, z, h } = HOME.car; model.car.position.set(x, 0, z); model.car.rotation.set(0, h, 0); model.body.rotation.set(0, 0, 0); model.body.position.y = CARS[carId].bodyY; }
   setWet(!started); reflections.now();                 // the car must be in its new place first, or its paint mirrors the wrong spot
 }
+// Day, evening or night: picked at random when a map is opened, and again for the next drive from the start screen. `since` is when, in milliseconds.
+const daytime = { time: null, since: 0 };
+function pickTime() {
+  const met = together.light(mapId); if (met) return setTime(met.time, met.age);      // somebody is there already
+  let last = daytime.time; try { last ??= localStorage.getItem('drift-time'); } catch { /* storage is optional */ }
+  setTime(otherTime(last), 0);
+}
+function setTime(time, age) { daytime.time = time; daytime.since = performance.now() - age * 1000; try { localStorage.setItem('drift-time', time); } catch { /* storage is optional */ } }
 let city = null, cones = [], coneMesh = null, tall = [], laps = null, line = null, mapId = null, mapBusy = false;   // `city` is whichever map is showing
 async function useMap(id) {
   if (mapBusy || id === mapId || !MAPS[id]) return;
@@ -93,7 +101,7 @@ async function useMap(id) {
         M.guide = dt => { const q = line.guide(dt, Math.hypot(car.u, car.v)); q.y = M.made.track.roadY?.(M.made.track.locate(q.x, q.z).s) ?? 0; return q; };
       }
     }
-    laps?.stop(); mapId = id; city = M.made; for (const k of Object.values(CARS)) { k.model?.finish.wash(); k.model?.finish.cool(); } ({ cones, coneMesh } = city); tall = M.tall; line = M.line ?? null; if (rival?.map !== id) rival = null; takeLaps(); showAids(); sound?.place(id); mapImage = null; $('map').setAttribute('aria-label', M.name + ' map');
+    laps?.stop(); mapId = id; pickTime(); city = M.made; for (const k of Object.values(CARS)) { k.model?.finish.wash(); k.model?.finish.cool(); } ({ cones, coneMesh } = city); tall = M.tall; line = M.line ?? null; if (rival?.map !== id) rival = null; takeLaps(); showAids(); sound?.place(id); mapImage = null; $('map').setAttribute('aria-label', M.name + ' map');
     skids.clear(); skids.tint(city.snow ? 0x37465a : 0x0a0a0c); reset(true); $('lap').hidden = !laps; showLap(true);
     if (!started && !M.warm) {                         // one unseen frame of the new map, so that Drive starts without a stutter
       M.warm = started = true; scenery(); camera.position.set(car.x - Math.sin(car.h) * 6, model.car.position.y + 2, car.z - Math.cos(car.h) * 6); camera.lookAt(car.x, model.car.position.y + 1, car.z);
@@ -555,7 +563,7 @@ function draw(dt, input) {
   { const pct = Math.round(damage.hurt.all * 100); if (shown.hurt !== pct) { shown.hurt = pct; $('hurt').hidden = pct < 1; $('hurt-is').textContent = `Damage ${pct}%`; $('hurt').classList.toggle('bad', pct >= 50); } }
   text('gear', input.clutch ? 'N' : car.reversing ? 'R' : String(car.gear + 1));
   const turning = Math.min(1, car.rpm / 7000).toFixed(3); if (shown.rev !== turning) { shown.rev = turning; $('rev').style.strokeDashoffset = 100 - turning * 100; $('rev').classList.toggle('hot', car.rpm > 6100); }
-  if (started && dt > 0) flow.update(dt, { car, angle: Math.abs(car.slipAngle) * DEG, speed: car.u > 0 ? speed : 0, air: !!city.hills && air.up > .06, ground: air.up < .06 && (city.dry ? off < .5 : !city.snow || deep < .5) });
+  if (started && dt > 0) flow.update(dt, { car, slip: car.slipAngle * DEG, scene: { world: city, size: CAR, others: together.solids(), y: lift.y }, angle: Math.abs(car.slipAngle) * DEG, speed: car.u > 0 ? speed : 0, air: !!city.hills && air.up > .06, ground: air.up < .06 && (city.dry ? off < .5 : !city.snow || deep < .5) });
   if (started) drawMap();
   city.update?.(dt, car.x, car.z); if (line) {
     line.update(car.x, car.z, speed); const over = speed - line.where(line.at + 2 + speed * .3).v, now = over > 1.8 ? 'brake' : over > -.6 ? 'ease' : 'gas';   // a moment ahead, so there is time to react
@@ -612,8 +620,10 @@ function frame(now) {
 }
 const together = createTogether({
   raced: (...a) => flow.raced(...a), scene, hide: hideFromPaint, cars: CARS, maps: MAPS, note, go: useMap, clock: clockText, shoved, look: () => reflections.map, beep: go => sound?.count(go),
-  where() { if (!car || !city) return { map: null }; const s = Math.sin(car.h), c = Math.cos(car.h), T = city.track; return { map: mapId, car: carId, track: !!T, part: T ? (((T.follow ? T.follow(car.x, car.z, laps?.at) : T.locate(car.x, car.z)).s - T.START) % T.LEN + T.LEN) % T.LEN / T.LEN : 0,
+  where() { if (!car || !city) return { map: null }; const s = Math.sin(car.h), c = Math.cos(car.h), T = city.track; return { map: mapId, time: daytime.time, age: (performance.now() - daytime.since) / 1000, car: carId, track: !!T, part: T ? (((T.follow ? T.follow(car.x, car.z, laps?.at) : T.locate(car.x, car.z)).s - T.START) % T.LEN + T.LEN) % T.LEN / T.LEN : 0,
     x: car.x, y: lift.y, z: car.z, h: car.h, pitch: lift.pitch + lean.pitch, roll: lift.roll + lean.roll, steer: car.steer, u: car.u, vx: s * car.u + c * car.v, vz: c * car.u - s * car.v, r: car.r, slip: car.rearSlip, brake: model.glow.value > .5, dents: [damage.repairs, damage.count, damage.log] }; },
+  // Everybody on a map has the same time of day.
+  daylight(time, age) { const was = daytime.time; setTime(time, age); if (was !== time && started) scenery(); },
   // Everybody in their own painted box behind the line.
   line() { flow.race(); if (!started) wake(); reset(true); },
 });
@@ -626,7 +636,7 @@ photo = createPhoto({ camera, graphics, note, name: () => mapId, room: clearBack
   clean(on) { if (line) line.group.visible = !on && aids.line; if (on && laps) { laps.ghost.visible = false; if (laps.rival) laps.rival.body.ghost.visible = false; } } });
 const flow = createFlow({ photo: on => photo.show(on), scene, get car() { return car; }, get city() { return city; }, get model() { return model; }, shared: board, chase, get rival() { return rival; }, cars: CARS, maps: MAPS, clock: clockText, note, useMap, useCar, sound: () => sound, together: () => together, fill: fillScreen, get carId() { return carId; }, get mapId() { return mapId; }, get busy() { return mapBusy; },
   begin() { together.cancel(); wake(); reset(true); showLap(true); },
-  leave() { together.cancel(); started = false; releaseAll(); reset(true); scenery(); quiet(); } });
+  leave() { together.cancel(); started = false; releaseAll(); reset(true); pickTime(); scenery(); quiet(); } });
 { // The rev counter is an arc from lower left to lower right.
   const at = (f, r) => { const a = (140 + 260 * f) * Math.PI / 180; return `${(108 + Math.cos(a) * r).toFixed(1)} ${(94 + Math.sin(a) * r).toFixed(1)}`; }, arc = (a, b, r) => `M${at(a, r)}A${r} ${r} 0 ${b - a > .69 ? 1 : 0} 1 ${at(b, r)}`, [track, red, rev, ticks] = $('dash').querySelectorAll('path');
   track.setAttribute('d', arc(0, 1, 84)); rev.setAttribute('d', arc(0, 1, 84)); red.setAttribute('d', arc(6100 / 7000, 1, 84)); ticks.setAttribute('d', Array.from({ length: 8 }, (_, i) => `M${at(i / 7, 74)}L${at(i / 7, 67)}`).join(''));
@@ -634,7 +644,7 @@ const flow = createFlow({ photo: on => photo.show(on), scene, get car() { return
 new MutationObserver(() => { quiet(); if (flow.screen !== 'drive') releaseAll(); }).observe(document.body, { attributes: true, attributeFilter: ['data-screen'] });
 let first = 'city'; try { const saved = localStorage.getItem('drift-map'); if (Object.hasOwn(MAPS, saved)) first = saved; } catch { /* storage is optional */ }
 await useMap(first); if (!city) await useMap('city'); document.body.classList.add('ready'); board.connect();
-window.drift = { photo, pad: readPad, home: drawHome, inputNow, get car() { return car; }, tune, scene, camera, renderer, graphics, get city() { return city; }, get laps() { return laps; }, get line() { return line; }, air, useMap, reset, sound, get flames() { return flames; }, get model() { return model; }, get damage() { return damage; }, swapView, repair, start, useCar, flow, get carId() { return carId; }, together, board, chase,
+window.drift = { photo, daytime, setTime(t) { if (TIMES.includes(t)) { setTime(t, 0); scenery(); } }, pad: readPad, home: drawHome, inputNow, get car() { return car; }, tune, scene, camera, renderer, graphics, get city() { return city; }, get laps() { return laps; }, get line() { return line; }, air, useMap, reset, sound, get flames() { return flames; }, get model() { return model; }, get damage() { return damage; }, swapView, repair, start, useCar, flow, get carId() { return carId; }, together, board, chase,
   frame(dt, input) { const i = { ...ZERO, ...input }; clock += dt; advance(dt, i); effects(dt, i); },
   // Runs the game without waiting for real time; used by the tests.
   sim(secs, input, show = 1) { start(); const i = { ...ZERO, ...input }; for (let t = 0; t < secs; t += 1 / 60) { clock += 1 / 60; advance(1 / 60, i); effects(1 / 60, i); } for (let k = 0; k < show; k++) draw(1 / 60, i); } };

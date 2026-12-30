@@ -2,12 +2,13 @@
 // Everything that arrives is checked first: the other side could send anything.
 import { SOIL } from './finish.js';
 import { createDamage } from './damage.js';
+import { TIMES } from './sky.js';
 
 const $ = id => document.getElementById(id), LAPS = 5, WAIT = 5, SEND = .05, MOST = 3, CALM = 350, KEYS = ['x', 'y', 'z', 'h', 'pitch', 'roll', 'steer', 'u', 'vx', 'vz', 'r', 'slip'];
 const PLACES = ['1st', '2nd', '3rd', '4th'], COLORS = ['#4fc3ff', '#ffd54a', '#7ff0a4'];
 const wrapped = a => Math.atan2(Math.sin(a), Math.cos(a)), short = v => Math.round(v * 1000) / 1000;
 
-// game: { scene, hide, cars, maps, where(), look(), note(), go(map), line(up), clock(t), beep(last) }
+// game: { scene, hide, cars, maps, daylight(time, age), where(), look(), note(), go(map), line(up), clock(t), beep(last) }
 export function createTogether(game) {
   let room = null, state = 'off', since = 0, count = 0, race = null, seen = null, shown = '', drop = null;
   const others = new Map();                          // by connection id
@@ -23,7 +24,7 @@ export function createTogether(game) {
     const q = g.race, r = q && typeof q === 'object' && typeof q.id === 'string' && q.id.length < 40 && [q.left, q.done].every(Number.isFinite) ? { id: q.id, left: q.left, done: q.done, time: Number.isFinite(q.time) ? q.time : null, order: Array.isArray(q.order) && q.order.length <= MOST + 1 && q.order.every(v => typeof v === 'string' && v.length < 200) ? q.order : [] } : null;
     const h = g.hit, hit = h && typeof h === 'object' && typeof h.to === 'string' && Number.isFinite(h.n) && Array.isArray(h.v) && h.v.length === 4 && h.v.every(v => Number.isFinite(v) && Math.abs(v) < 5000) && Math.hypot(h.v[2], h.v[3]) < 40 ? h : null;
     const d = g.dents, dents = Array.isArray(d) && d.length === 3 && [d[0], d[1]].every(v => Number.isInteger(v) && v >= 0 && v < 1e5) && Array.isArray(d[2]) && d[2].length <= 10 && d[2].every(q => Array.isArray(q) && q.length === 6 && q.every(v => Number.isFinite(v) && Math.abs(v) < 30)) ? d : null;
-    return { hit, dents, map: g.map, car: g.car, seq: g.seq, brake: g.brake === 1, p, race: r };
+    return { hit, dents, time: TIMES.includes(g.time) && Number.isFinite(g.age) && g.age >= 0 ? g.time : null, age: Math.min(g.age, 1e6), map: g.map, car: g.car, seq: g.seq, brake: g.brake === 1, p, race: r };
   }
   function dress(o, id) {                            // give this player the right car model
     if (o.kind === id) return; o.model && (o.model.car.visible = false); o.kind = id;
@@ -46,8 +47,16 @@ export function createTogether(game) {
       const r = race?.rivals.get(q.peer); if (r && g.race?.id === race.id) { r.at = g.race.done; r.time ??= g.race.time; }
     }
     for (const id of [...others.keys()]) if (!here.has(id)) lose(id);
-    show();
+    sameLight(); show();
   }
+
+  // The time of day of whoever has been on this map longest counts for everybody there. Clocks that agree within a second or so go by the connection id.
+  function light(map, id = '~', age = -9) {
+    let best = null;
+    for (const [k, o] of others) if (o.g.map === map && o.g.time) { const a = o.g.age + (performance.now() - o.at) / 1000, more = a - age; if (more > 1.5 || more > -1.5 && k < id) { best = { time: o.g.time, age: a }; id = k; age = a; } }
+    return best;
+  }
+  function sameLight() { const w = game.where(), q = w.map && light(w.map, myId(), w.age); if (q && q.time !== w.time) game.daylight(q.time, q.age); }
 
   // ---------- Joining ----------
   async function join() {
@@ -61,7 +70,7 @@ export function createTogether(game) {
   function send() {
     const w = game.where(); if (!w.map || !room) return;
     const left = race ? (race.go - performance.now()) / 1000 : 0;
-    const g = { map: w.map, car: w.car, seq: ++count, brake: w.brake ? 1 : 0, hit: lastHit, dents: w.dents, p: KEYS.map(k => short(w[k] || 0)), race: race ? { id: race.id, left: short(left), done: short(race.at), time: race.time, order: race.order } : past };
+    const g = { map: w.map, time: w.time, age: short(w.age), car: w.car, seq: ++count, brake: w.brake ? 1 : 0, hit: lastHit, dents: w.dents, p: KEYS.map(k => short(w[k] || 0)), race: race ? { id: race.id, left: short(left), done: short(race.at), time: race.time, order: race.order } : past };
     try { Promise.resolve(room.presence({ g })).catch(() => {}); } catch { /* the next one will do */ }
   }
 
@@ -135,7 +144,7 @@ export function createTogether(game) {
   show();
 
   return {
-    update, solids, shove, lap, cancel, join, leave, start, show, get racing() { return racing(); }, get slot() { return slot(); }, get state() { return state; }, get race() { return race; }, get others() { return [...others.values()]; },
+    update, light, solids, shove, lap, cancel, join, leave, start, show, get racing() { return racing(); }, get slot() { return slot(); }, get state() { return state; }, get race() { return race; }, get others() { return [...others.values()]; },
     get held() { return !!race && performance.now() < race.go; },      // before the start the car waits on the line
     dots() { return state !== 'on' ? [] : [...others.values()].filter(o => o.pose && o.g.map === game.where().map).map((o, i) => [o.pose.x, o.pose.z, COLORS[i % COLORS.length]]); },
   };

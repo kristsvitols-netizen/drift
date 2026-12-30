@@ -1,7 +1,9 @@
 // What changed, newest first. Add an entry with every update: the start screen shows the first one's date,
 // and lights up for players who have not seen it yet.
 export const NEWS = [
-  { id: 26, date: '30 December 2026', items: ['The cars look better up close: metallic flake in the paint, lamps with real depth and brighter light at night', 'Brake discs glow after hard stops', 'The car gets dirty as you drive: road film, mud, gravel dust or snow. Stop and press H to wash it'] },
+  { id: 28, date: '30 December 2026', items: ['The cars look better up close: metallic flake in the paint, lamps with real depth and brighter light at night', 'Brake discs glow after hard stops', 'The car gets dirty as you drive: road film, mud, gravel dust or snow. Stop and press H to wash it'] },
+  { id: 27, date: '30 December 2026', items: ['Day, evening or night on every map, picked at random when you open a map or drive again from the start screen. Players on the same map get the same one', 'Headlights reach further at night, and house windows are dimmer by day'] },
+  { id: 26, date: '30 December 2026', items: ['Near misses: slide less than a metre past a wall, a barrier, a parked car or another player without touching, and get extra points', 'Skill chains: slides, near misses, exhaust pops, jumps and swings to the other side join into one growing score. Drive straight to bank it, crash and it is gone'] },
   { id: 25, date: '30 December 2026', items: ['City: a new game type, Coffee run. Carry cups on the roof to the shops before closing time. Slides earn tips, and crashes spill the coffee'] },
   { id: 24, date: '30 December 2026', items: ['Photo mode: press Photo or the O key in the middle of a slide (on a phone Pause, then Take a photo), move the camera round the car and save the picture', 'The picture no longer gets blurrier after a pause'] },
   { id: 23, date: '30 December 2026', items: ['An announcer calls out your slides, streaks without a crash, and records. Turn it off in Settings, under Sound'] },
