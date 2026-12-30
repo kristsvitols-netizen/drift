@@ -15,6 +15,9 @@ export const CAR = {
   catchAt: 48, catchPull: 16000,           // slide angle where spin help starts, and how hard it pulls
   engine: 1,                               // engine strength
   fwd: false,                              // true when the engine turns the front wheels
+  awd: false,                              // true when it turns all four: `wheel` is then the rear axle and `back` the front one
+  rearShare: 0.6, centre: 160,             // four-wheel drive: the rear axle's share of the engine, and how firmly the centre differential ties the axles (Nm per rad/s)
+  vector: 0,                               // four-wheel drive: how hard the differentials turn the car to where the driver steers
   half: 0.86, front: 2.05, back: -2.17,    // outline of the body, for collisions
 };
 // The other car is taller, heavier and longer, and its front wheels pull it along: the handbrake starts a slide and the gas straightens it.
@@ -22,6 +25,8 @@ const E46 = { ...CAR }, SPECS = {
   e46: E46,
   tourneo: { ...E46, mass: 1610, inertia: 2650, a: 1.31, b: 1.445, cgHeight: 0.6, wheelR: 0.33, track: 1.56, engine: 1.05, fwd: true, gripF: 1.06, gripR: 0.98, slideR: 0.72, calm: 3200, catchPull: 22000, half: 0.92, front: 2.2, back: -2.3 },
   e36: { ...E46, mass: 1430, inertia: 2300, a: 1.31, b: 1.39, cgHeight: 0.52, wheelR: 0.317, track: 1.43, engine: 1.06, gripR: 1.02, calm: 3300, catchPull: 18000, half: 0.85, front: 2.11, back: -2.32 },
+  // A rallycross car: 600 horsepower, four driven wheels, short gears and tyres for asphalt and gravel.
+  rx: { ...E46, mass: 1300, inertia: 1900, a: 1.2, b: 1.33, cgHeight: 0.44, wheelR: 0.325, track: 1.66, engine: 2.05, awd: true, rearShare: 0.66, vector: 10000, gears: [3.3, 2.35, 1.78, 1.4, 1.12], finalDrive: 4.1, gripF: 1.3, gripR: 1.25, slideR: 0.88, calm: 2600, reachLow: 27, reachHigh: 8.5, catchAt: 40, catchPull: 24000, half: 0.93, front: 1.98, back: -2.02 },
   t2: { ...E46, mass: 1480, inertia: 2550, a: 1.17, b: 1.23, cgHeight: 0.64, wheelR: 0.33, track: 1.41, engine: 0.95, gripF: 0.96, gripR: 0.9, calm: 3700, catchPull: 15000, half: 0.87, front: 2.22, back: -2.25 },
 };
 export const useSpec = id => Object.assign(CAR, SPECS[id]);
@@ -118,6 +123,21 @@ export function step(c, input, dt, tune = DEFAULT_TUNE) {
     if (!slipping) drive -= Math.sign(c.wheel) * (1 - c.throttle) * Math.min(75, rawRpm / 45) * Math.abs(ratio) * 0.75;
   }
 
+  // Four-wheel drive: each axle gets its share, and as much of it as its tyres can use. Steering or sliding leaves more of the grip for holding the line,
+  // so the gas never pushes the car straight on. The centre differential evens the axles out; the handbrake lets the front one go.
+  let driveF = 0;
+  if (P.awd) {
+    const base = Math.max(Math.abs(c.u), 3), busy = clamp(Math.abs(c.steer - Math.atan2(c.v, along)) / 0.16, 0, 1), sideways = clamp(Math.abs(c.v) / along / 0.35, 0, 1), rollingF = c.u * Math.cos(c.steer) + (c.v + P.a * c.r) * Math.sin(c.steer);
+    const limit = (spin, from, to) => clamp((to - spin / base) / (to - from), 0, 1), free = input.hand;
+    // Asked for a tighter turn than the tyres can hold at this speed, the driver eases off the gas, unless the car is already sliding.
+    const asked = Math.abs(c.u * Math.tan(input.steer * reach) / L) * Math.max(c.u, 6) / (9 * P.gripF * (tune.surface ?? 1) + 1e-6);
+    if (drive > 0 && !c.reversing) drive *= 1 - .75 * clamp((asked - 1) / 1.2, 0, 1) * clamp(1 - (Math.abs(c.slipAngle) - .14) / .16, 0, 1);
+    const front = drive * (1 - P.rearShare), rear = drive * P.rearShare, slipF = c.back * P.wheelR - rollingF, slipR = c.wheel * P.wheelR - c.u;
+    const tie = free ? 0 : clamp((c.wheel - c.back) * P.centre, -900, 900);
+    driveF = (free ? 0 : front > 0 && !c.reversing ? front * limit(slipF, .10 - .07 * busy, .17 - .10 * busy) : front) + tie;
+    drive = (rear > 0 && !c.reversing && !slipping ? rear * limit(slipR, .11 + .30 * busy, .21 + .60 * busy - .20 * sideways) : rear) - tie;
+  }
+
   // Rear tyres: grip is shared between driving forward and holding the car sideways.
   const hold4 = tune.surface ?? 1, muR = P.gripR * tune.grip * hold4 * (P.fwd ? 1 : 1 - 0.5 * c.loose), muF = P.gripF * hold4 * (P.fwd ? 1 - 0.3 * c.loose : 1);
   const ref = Math.max(Math.abs(c.u), 3);
@@ -129,7 +149,7 @@ export function step(c, input, dt, tune = DEFAULT_TUNE) {
 
   // Rear wheel speed. Brakes can hold the wheel still but never spin it backwards.
   // The rear brakes ease off as the back gets light, so braking in a corner gives a slide and not a spin.
-  const inertia = 4 + (clutch ? 0.1 * ratio * ratio : 0), backInertia = P.fwd ? 4 : inertia;
+  const inertia = 4 + (clutch ? (P.awd ? 0.05 : 0.1) * ratio * ratio : 0), backInertia = P.fwd ? 4 : inertia;
   let turned = back + ((P.fwd ? 0 : drive) - fxR * P.wheelR) / backInertia * dt;
   const hold = ((input.hand ? 5200 : 0) + brake * Math.min(1100, muR * loadR * P.wheelR * 0.7)) / backInertia * dt;
   turned -= clamp(turned, -hold, hold); if (P.fwd) c.back = turned; else c.wheel = turned;
@@ -140,10 +160,10 @@ export function step(c, input, dt, tune = DEFAULT_TUNE) {
   const maxB = maxF * 1.4;                                               // tyres hold more in line than sideways, so braking hard leaves some steering
   const fbx = -Math.tanh(c.u / 0.4) * Math.min(brake * 12000, maxB * 0.85);
   const cs = Math.cos(c.steer), sn = Math.sin(c.steer), side = Math.tan(clamp(fs, -1.4, 1.4)), rolling = c.u * cs + (c.v + P.a * c.r) * sn;
-  const pull = P.fwd ? (c.wheel * P.wheelR - rolling) / Math.max(Math.abs(rolling), 3) : 0, sf = Math.hypot(side, pull) + 1e-6;   // front-wheel drive: the same tyres steer and pull
+  const drawn = P.fwd || P.awd, axle = P.awd ? c.back : c.wheel, pull = drawn ? (axle * P.wheelR - rolling) / Math.max(Math.abs(rolling), 3) : 0, sf = Math.hypot(side, pull) + 1e-6;   // front-wheel drive: the same tyres steer and pull
   const front = maxF * tyre(sf, 0.16, 0.88) * Math.sqrt(1 - (fbx / maxB) ** 2), fxF = fbx + front * pull / sf;
   const latF = front * side / sf * clamp(speed / 1.5, 0, 1);
-  if (P.fwd) c.wheel += (drive - front * pull / sf * P.wheelR) / inertia * dt;
+  if (P.fwd) c.wheel += (drive - front * pull / sf * P.wheelR) / inertia * dt; else if (P.awd) c.back += (driveF - front * pull / sf * P.wheelR) / inertia * dt;
 
   const drag = 0.42 * speed + 150 * Math.sign(c.u) * Math.min(1, Math.abs(c.u));
   const fx = fxR + fxF * cs - latF * sn - drag * c.u / Math.max(speed, 1);
@@ -152,6 +172,8 @@ export function step(c, input, dt, tune = DEFAULT_TUNE) {
   const beta = speed > 2 ? Math.atan2(c.v, Math.abs(c.u)) : 0;
   let turn = P.a * (latF * cs + fxF * sn) - P.b * fyR;
   turn -= c.r * P.calm * (tune.calm ?? 1) * (0.4 + 0.7 * tune.help);                  // calm the rotation a little
+  // The differentials send more to the outer wheels until the car turns as fast as the tyres allow at this speed.
+  if (P.vector && c.u > 3) { const most = 0.92 * 9.81 * muF / Math.max(c.u, 6), goal = clamp(c.u * Math.tan(clamp(input.steer * reach, -.6, .6)) / L, -most, most); turn += P.vector * hold4 * clamp(goal - c.r, -1, 1) * clamp((c.u - 3) / 5, 0, 1) * (input.hand ? .5 : 1); }
   const over = Math.abs(beta) - P.catchAt * DEG;                       // help catch a spin
   if (over > 0 && c.u > 0) turn += Math.sign(beta) * over * P.catchPull * tune.help * clamp(speed / 8, 0, 1);
 
@@ -170,6 +192,6 @@ export function step(c, input, dt, tune = DEFAULT_TUNE) {
   c.z += (Math.cos(c.h) * c.u - Math.sin(c.h) * c.v) * dt;
 
   c.rearSlip = Math.hypot((P.fwd ? c.back : c.wheel) * P.wheelR - c.u, c.v - P.b * c.r);  // m/s of rubber sliding
-  c.frontSlip = Math.hypot(Math.sin(fs) * speed, P.fwd ? c.wheel * P.wheelR - rolling : 0);
+  c.frontSlip = Math.hypot(Math.sin(fs) * speed, drawn ? axle * P.wheelR - rolling : 0);
   c.slipAngle = beta;
 }

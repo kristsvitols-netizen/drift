@@ -21,7 +21,7 @@ const LEVEL = { engine: 0.95, pops: 2.1, squeal: 0.5, scrub: 0.2, road: 0.45, wi
 // A crash sounds of what the car meets: another car, a steel barrier, a house or a tree; lightly (Tap) or hard (Hit). `soft` is snow or a landing.
 const THINGS = ['car', 'rail', 'wall', 'tree'], HITS = [...THINGS.flatMap(k => [k + 'Tap', k + 'Hit']), 'soft'], DRAGS = ['railDrag', 'wallDrag'];
 // How much echo each map gives back, and what you hear when standing still.
-const PLACES = { city: { echo: 0.5, air: 'town' }, forest: { echo: 0.15, air: 'breeze' }, lake: { echo: 0.1, air: 'breeze' }, circuit: { echo: 0.24, air: 'breeze' }, ring: { echo: 0.24, air: 'breeze' }, cauldron: { echo: 0.2, air: 'breeze' }, jumps: { echo: 0.24, air: 'breeze' }, bikernieki: { echo: 0.2, air: 'breeze' }, riga: { echo: 0.55, air: 'town' } };
+const PLACES = { city: { echo: 0.5, air: 'town' }, forest: { echo: 0.15, air: 'breeze' }, lake: { echo: 0.1, air: 'breeze' }, circuit: { echo: 0.24, air: 'breeze' }, ring: { echo: 0.24, air: 'breeze' }, cauldron: { echo: 0.2, air: 'breeze' }, jumps: { echo: 0.24, air: 'breeze' }, bikernieki: { echo: 0.2, air: 'breeze' }, bikerx: { echo: 0.2, air: 'breeze' }, derby: { echo: 0.42, air: 'breeze' }, riga: { echo: 0.55, air: 'town' } };
 
 // `context` is only for tests: an OfflineAudioContext to render into.
 export function createSound({ onPop = () => {}, context = null } = {}) {
@@ -100,7 +100,7 @@ export function createSound({ onPop = () => {}, context = null } = {}) {
       pops: Object.fromEntries(Object.entries(bank.pops).map(([k, list]) => [k, list.map(d => buffer([d]))])),
       ...Object.fromEntries(['snow', 'gravel', 'grass', 'kerb', 'breeze', 'town'].map(k => [k, part(bank[k], 0)])), ...Object.fromEntries(DRAGS.map(k => [k, part(bank.hits[k][0], 0.12, 1, RECORDED.rate)])), hits: Object.fromEntries(HITS.map(k => [k, bank.hits[k].map(d => buffer([d], RECORDED.rate))])), crowd: part(bank.crowd, 0.1), echoBack: echoBack.gain,
       ...Object.fromEntries(['cheer', 'ratchet', 'bird', 'lap', 'best'].map(k => [k, buffer([bank[k]])])),
-      knocks: bank.knocks.map(d => buffer([d])), click: buffer([bank.click]),
+      knocks: bank.knocks.map(d => buffer([d])), click: buffer([bank.click]), boxes: [0, 1, 2, 3].map(() => buffer([synth.box(false)])), thud: buffer([synth.box(true)]),
     };
     const at = ctx.currentTime + 0.02; for (const s of sources) s.start(at);
     api.ready = true;
@@ -210,6 +210,12 @@ export function createSound({ onPop = () => {}, context = null } = {}) {
   api.scrape = (v, on = 'wall') => { const k = on === 'rail' ? 'railDrag' : 'wallDrag'; rub[k] = Math.max(rub[k], ramp(2, 22, v) ** 0.8); };
   api.lap = best => { if (!live || paused) return; play(best ? live.best : live.lap, LEVEL.chime, 1, live.hitBus); };
   api.cheer = near => { if (!live || paused || !(near > 0.05)) return; joy = 1.5; play(live.cheer, LEVEL.cheer * near, 0.96 + Math.random() * 0.08, live.hitBus, 0, -0.3); };
+  // A cardboard box: bursting, or only thudding down.
+  let lastBox = -1, thuds = 0;
+  api.box = (strength, soft, pan = 0) => {
+    if (!live || paused || !(strength > 0.03) || ctx.currentTime - lastBox < (soft ? 0.07 : 0.028)) return; lastBox = ctx.currentTime;
+    play(soft ? live.thud : live.boxes[thuds++ % 4], (soft ? 0.5 : 0.85) * (0.35 + 0.65 * clamp(strength)), 0.82 + Math.random() * 0.4, live.hitBus, 0, pan);
+  };
   let lastHit = -1, lastCone = -1;
   // `on` says what was hit: one of THINGS, or 'soft' for a snow bank or a landing, a push without metal.
   api.hit = (strength, on = 'car') => {

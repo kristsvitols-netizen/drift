@@ -38,12 +38,13 @@ function bush() {
 
 // `C` is a plan made by circuit-kit.js; `signs` are the boards [x, y, z, turn] that must stay in sight. Returns a function that is told where the car is.
 export function buildPines(group, C, signs) {
-  const { locate, edgeAt, STANDS, LEN, BOUNDS } = C, R = rnd(616), cells = new Map(), map = needles();
+  const { probe, STANDS, LEN, BOUNDS } = C, R = rnd(616), cells = new Map(), map = needles();
   const mat = new THREE.MeshStandardMaterial({ map, vertexColors: true, alphaTest: .38, roughness: .9, side: THREE.DoubleSide, envMapIntensity: .7 });
   mat.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);'); };       // the same light on both sides of a card
   const put = (x, z) => {
-    const l = locate(x, z), past = Math.abs(l.d) - edgeAt(l.s, l.d); if (past < 3.2 || past > 105 || past > 42 && R() > .5) return;
+    const { l, past } = probe(x, z); if (past < 3.2 || past > 105 || past > 42 && R() > .5) return;
     if (STANDS.some(s => Math.abs(((l.s - s + LEN * 1.5) % LEN) - LEN / 2) < 95) && past < 38) return;       // room for the pits and the grandstand
+    if (C.KART && x > -64 && x < 108 && z > -75 && z < 178 && R() > .06) return;                                // the open ground of the go-kart track
     if (signs.some(([a, , b, h]) => { const dx = x - a, dz = z - b, f = dx * Math.sin(h) + dz * Math.cos(h); return f > -2.5 && f < 26 && Math.abs(dx * Math.cos(h) - dz * Math.sin(h)) < 8; })) return;
     const id = Math.floor(x / CELL) + ',' + Math.floor(z / CELL); if (!cells.has(id)) cells.set(id, []); cells.get(id).push([x, z, 15 + R() * 8, R() * 6.28, R()]);
   };

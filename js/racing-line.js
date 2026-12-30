@@ -9,6 +9,8 @@ export const SKILL = {
   riga: () => ({ grip: () => 7.4, brake: () => 6, launch: 5.4, room: 4.6 }),
   circuit: () => ({ grip: () => 8.8, brake: () => 7.6, launch: 6 }),
   bikernieki: () => ({ grip: () => 8.2, brake: () => 6.9, launch: 6 }),
+  // Less grip on the gravel, and no braking in the air.
+  bikerx: track => ({ grip: s => track.onRamp(s, 4) ? 4.5 : 8.6 - 2.6 * track.looseAt(s), brake: s => track.inFlight(s) ? .6 : 7.2 - 2.4 * track.looseAt(s), launch: 6 }),
   ring: () => ({ grip: () => 8.2, brake: () => 6.9, launch: 6 }),
   // Slower over the ramp: about 90 km/h is enough for a long jump and still lands on the road.
   cauldron: track => ({ grip: s => track.onRamp(s, 4) ? 6 : 8, brake: () => 6.5, launch: 6 }),
