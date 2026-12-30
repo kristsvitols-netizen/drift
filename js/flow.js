@@ -26,7 +26,7 @@ export function createFlow(game) {
   const key = (id, car = game.carId) => car === 'e46' ? id : `${id}-${car}`;
   const bestLap = id => { const b = store('drift-best-' + key(id)); return b?.time > 20 ? b.time : null; }, runKey = (id, m) => (m === 'driftlaps' ? `drift-laps${rounds}-` : 'drift-run-') + key(id), bestRun = (id, m) => { const v = store(runKey(id, m)); return Number.isFinite(v) && v > 0 ? v : null; };
   const F = {
-    clock: game.clock, laps: () => 5,
+    clock: game.clock, laps: () => rounds,
     // Bronze, silver and gold: lap times to beat, and points to reach. The front-wheel-drive van is slower and slides less.
     targets: id => [1.42, 1.22, 1.09].map(k => Math.ceil(INFO[id].ideal * k * ({ tourneo: 1.07, t2: 1.06, rx: .86 }[game.carId] ?? 1) * 2) / 2),
     get rounds() { return rounds; },
@@ -40,12 +40,10 @@ export function createFlow(game) {
   const openSide = () => SIDES.find(s => !$(s).hidden) ?? null;
   function show(name) {
     screen = name; document.body.dataset.screen = name; for (const s of ['menu', 'pause', 'result']) $(s).hidden = s !== name; $('hud').hidden = name === 'menu'; side(null);
-    if (name === 'menu') { cards(); $('go').focus({ preventScroll: true }); } if (name === 'pause') $('resume').focus({ preventScroll: true }); if (name === 'result') $('again').focus({ preventScroll: true }); if (name === 'drive') $('view').focus({ preventScroll: true });
+    if (name === 'menu') { cardOf = null; cards(); $('go').focus({ preventScroll: true }); } if (name === 'pause') $('resume').focus({ preventScroll: true }); if (name === 'result') $('again').focus({ preventScroll: true }); if (name === 'drive') $('view').focus({ preventScroll: true });
   }
 
   // ---------- The start screen ----------
-  $('cars').innerHTML = Object.entries(game.cars).map(([id, c]) => `<button data-car="${id}">${c.name}</button>`).join('');
-  $('modes').innerHTML = Object.entries(MODES).map(([id, m]) => `<button data-mode="${id}">${m.name}</button>`).join('');
   $('maps').innerHTML = Object.entries(game.maps).map(([id, m]) => { const o = INFO[id] ?? CITY, [a, b, c] = LOOKS[id], w = INFO[id] ? 5 : 4; return `<button data-map="${id}" style="--sky1:${a};--sky2:${b};--land:${c}"><svg viewBox="0 0 120 72" aria-hidden="true"><path d="${o.path}" stroke="#1c1424" stroke-width="${w + 4}"/><path d="${o.path}" stroke="#fff6ee" stroke-width="${w}"/><path d="${o.start}" stroke="#ff5a3c" stroke-width="4"/></svg><span>${m.name}</span><small></small></button>`; }).join('');
   // The places in the city, each with a record for each car.
   const starred = n => '★'.repeat(n) + '☆'.repeat(3 - n), inCity = () => game.mapId === 'city';
@@ -56,17 +54,22 @@ export function createFlow(game) {
     done(s, v, n, record) { game.note(`${s.name}: ${s.say(v)}${n ? ` ${'★'.repeat(n)}` : ''}${record ? '. New record' : ''}`, 3500); if (record) game.sound()?.lap(n === 3); },
   });
   function spotList() { $('spot-list').replaceChildren(...spots.list.map(s => { const li = document.createElement('li'); for (const [tag, t] of [['b', s.name], ['i', starred(s.got)], ['span', s.task], ['small', `${s.best === undefined ? 'No record yet' : `Record ${s.say(s.best)}`}. Stars at ${s.stars.map(s.say).join(', ')}`]]) { const e = document.createElement(tag); e.textContent = t; if (tag === 'i') e.setAttribute('aria-label', `${s.got} of 3 stars`); li.append(e); } return li; })); $('spot-total').textContent = `${spots.total} of ${spots.list.length * 3} stars with the ${game.cars[game.carId].name}.`; }
+  // What the slanted bar says.
+  function spins() {
+    const say = (id, value, title) => { const s = $(id).querySelector('span'); if (s.lastElementChild.textContent !== value) s.lastElementChild.textContent = value; if (title && s.firstElementChild.textContent !== title) s.firstElementChild.textContent = title; };
+    say('spin-car', game.cars[game.carId].name); say('spin-mode', MODES[mode].name); const laps = byLap(mode); say('spin-laps', laps ? String(rounds) : mode === 'drift' ? `${RUN} seconds` : 'No limit', laps ? 'Laps' : 'Time'); $('spin-laps').classList.toggle('off', !laps);
+  }
+  let cardOf = null, rolled = 0;
   function cards() {
     spots.load(); $('spots-btn').hidden = !inCity();
-    $('go').disabled = byLap(mode) && game.mapId === 'city'; $('rounds').hidden = mode !== 'driftlaps'; for (const b of $('rounds').children) b.setAttribute('aria-pressed', String(+b.dataset.n === rounds));
-    for (const b of document.querySelectorAll('[data-car]')) b.setAttribute('aria-pressed', String(b.dataset.car === game.carId));
-    for (const b of document.querySelectorAll('[data-mode]')) b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
+    $('go').disabled = byLap(mode) && game.mapId === 'city'; spins();
     for (const b of document.querySelectorAll('[data-map]')) {
       const id = b.dataset.map, t = b.lastElementChild; b.setAttribute('aria-pressed', String(id === game.mapId)); t.textContent = '';
       const m = id === 'city' ? 'drift' : sliding(mode) ? mode : 'laps', v = m === 'laps' ? bestLap(id) : bestRun(id, m), got = medalFor(id, m, v); if (got) { const d = document.createElement('span'); d.className = 'medal'; d.dataset.m = got; d.title = MEDALS[got]; t.append(d); }
       t.append(v === null ? INFO[id] ? `${INFO[id].km.toFixed(1)} km` : `★ ${spots.total}/${spots.list.length * 3}` : m === 'laps' ? game.clock(v) : num(v));
     }
-    $('car-is').textContent = game.cars[game.carId].name; $('choose').textContent = `${game.maps[game.mapId]?.name ?? ''}, ${MODES[mode].name.toLowerCase()}: change`;
+    $('where').textContent = game.maps[game.mapId]?.name ?? '';
+    if (cardOf !== game.mapId) { cardOf = game.mapId; showCard(); }                       // the chosen map rolls into sight
     if (game.mapId) $('about').textContent = MODES[mode].about(game.mapId, F); records();
   }
 
@@ -95,13 +98,14 @@ export function createFlow(game) {
     if (!g) { $('records-state').textContent = 'That ghost could not load. Try again in a moment.'; return; } game.chase(g); game.fill(); setMode('laps'); begin();
   }
   function setMode(m) { mode = m; store('drift-mode', m); cards(); }
-  $('cars').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { game.useCar(b.dataset.car); cards(); } });
-  // Phones open on the picture; the cards come on a tap.
-  const small = matchMedia('(max-height:600px),(pointer:coarse)'), choosing = on => { $('menu').classList.toggle('choose', on); $(on ? 'done' : 'choose').focus({ preventScroll: true }); }; $('choose').addEventListener('click', () => choosing(true)); $('done').addEventListener('click', () => choosing(false));
-  for (const [id, by] of [['car-prev', -1], ['car-next', 1]]) $(id).addEventListener('click', () => { const l = Object.keys(game.cars); game.useCar(l[(l.indexOf(game.carId) + by + l.length) % l.length]); cards(); });
-  $('modes').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setMode(b.dataset.mode); });
-  $('rounds').innerHTML = ROUNDS.map(n => `<button data-n="${n}">${n} laps</button>`).join('');
-  $('rounds').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { rounds = +b.dataset.n; store('drift-rounds', rounds); cards(); } });
+  // Each arrow pair goes round its own list.
+  const turn = (l, now, by) => l[(l.indexOf(now) + by + l.length) % l.length], spin = (id, go) => $(id).querySelectorAll('button').forEach((b, i) => b.addEventListener('click', () => { go(i ? 1 : -1); cards(); }));
+  spin('spin-car', by => game.useCar(turn(Object.keys(game.cars), game.carId, by))); spin('spin-mode', by => setMode(turn(Object.keys(MODES), mode, by))); spin('spin-laps', by => { rounds = turn(ROUNDS, rounds, by); store('drift-rounds', rounds); });
+  // The roll of maps: the arrows and the wheel move it, and it goes round at the ends. A map is chosen by its card.
+  const roll = $('maps'), glide = left => roll.scrollTo({ left, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  function showCard() { const b = roll.querySelector('[aria-pressed=true]'); if (b && roll.clientWidth && (b.offsetLeft < roll.scrollLeft - 2 || b.offsetLeft + b.offsetWidth > roll.scrollLeft + roll.clientWidth + 2)) glide(b.offsetLeft); }
+  for (const [id, by] of [['map-prev', -1], ['map-next', 1]]) $(id).addEventListener('click', () => { const end = roll.scrollWidth - roll.clientWidth, at = roll.scrollLeft; glide(by > 0 && at > end - 4 ? 0 : by < 0 && at < 4 ? end : at + by * (roll.clientWidth + 8)); });
+  roll.addEventListener('wheel', e => { if (Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return; e.preventDefault(); if (Math.abs(e.deltaY) < 4 || e.timeStamp - rolled < 260) return; rolled = e.timeStamp; glide(roll.scrollLeft + Math.sign(e.deltaY) * (roll.clientWidth / 2 + 4)); }, { passive: false });
   $('maps').addEventListener('click', async e => { const b = e.target.closest('button'); if (b) { await game.useMap(b.dataset.map); cards(); } });
 
   // ---------- A round ----------
@@ -198,7 +202,7 @@ export function createFlow(game) {
     label(fresh); b.addEventListener('click', () => { side('news'); store('drift-news', NEWS[0].id); label(false); }); if (!fresh) store('drift-news', NEWS[0].id); }
 
   return {
-    modes: Object.keys(MODES), spots, begin, drive, menu, pause, lap, joker, crash, jump, update, cards, records, side, refocus, get screen() { return screen; }, get mode() { return mode; }, setMode, get round() { return round; }, get total() { return total; }, get front() { return small.matches && !$('menu').classList.contains('choose'); }, get openSide() { return openSide(); },
+    modes: Object.keys(MODES), spots, begin, drive, menu, pause, lap, joker, crash, jump, update, cards, records, side, refocus, get screen() { return screen; }, get mode() { return mode; }, setMode, get round() { return round; }, get total() { return total; }, get openSide() { return openSide(); },
     get held() { return waiting(); }, get over() { return screen === 'result'; },
     // The map is ready; Drive may have been pressed while it was loading.
     ready() { cards(); if (wantGo) begin(); },
