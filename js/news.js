@@ -1,6 +1,9 @@
 // What changed, newest first. Add an entry with every update: the start screen shows the first one's date,
 // and lights up for players who have not seen it yet.
 export const NEWS = [
+  { id: 19, date: '30 December 2026', items: ['RX Supercar: new four-wheel drive. It turns in with the gas on instead of running wide, and the handbrake starts a slide that gas pulls straight'] },
+  { id: 18, date: '30 December 2026', items: ['Biķernieki RX rebuilt after the World RX map: the chicane after the finish line, the start behind the last corner, the biggest jump on the gravel, and the joker lap beside the usual way up to corner 12. Laps on the old version no longer count'] },
+  { id: 17, date: '30 December 2026', items: ['New map: Biķernieki RX. The 1.3 km rallycross lap in Riga: asphalt, gravel between the pines, a big jump and the joker lap beside it. In a lap run, take the joker once', 'New car: RX Supercar. 600 horsepower and four driven wheels, made for asphalt and gravel'] },
   { id: 16, date: '30 December 2026', items: ['New map: Biķernieki. The big 5.5 km lap of the real race track in Riga, up and down through the pine forest'] },
   { id: 15, date: '30 December 2026', items: ['Riga streets: about 80 houses now look like the real ones, among them Origo, the corner of Matīsa and Čaka iela and Valmieras iela 28, and the others suit their street'] },
   { id: 14, date: '30 December 2026', items: ['New map: Riga streets. A 5.3 km lap from Origo along Valmieras iela to the triangle at Tallinas iela, and back by Matīsa, Čaka and Marijas iela'] },

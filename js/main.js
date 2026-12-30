@@ -12,6 +12,7 @@ import { buildCar } from './car.js';
 import { buildTourneo } from './car-tourneo.js';
 import { buildE36 } from './car-e36.js';
 import { buildT2 } from './car-t2.js';
+import { buildRx } from './car-rx.js';
 import { createTogether } from './together.js';
 import { createReflections } from './reflections.js';
 import { createFlames } from './flames.js';
@@ -30,7 +31,7 @@ const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: false, 
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(56, 1, 0.1, 1600);
 const lamps = [];
 // The cars are built when first chosen, then kept. `model` is the one being driven.
-const CARS = { e46: { name: 'E46 Compact', voice: [1, 1], build: buildCar, wheel: .31, box: [1, 1.5, -2.32, 2.12], size: { half: .86, front: 2.05, back: -2.17 } }, tourneo: { name: 'Tourneo Connect', voice: [.74, .6], build: buildTourneo, wheel: .33, box: [1.12, 1.95, -2.42, 2.32], size: { half: .92, front: 2.2, back: -2.3 } }, e36: { name: 'E36 Touring', voice: [.95, .95], build: buildE36, wheel: .317, box: [1.0, 1.47, -2.44, 2.2], size: { half: .85, front: 2.11, back: -2.32 } }, t2: { name: 'VW T2', voice: [.68, .5], build: buildT2, wheel: .33, box: [1.02, 2.05, -2.38, 2.36], size: { half: .87, front: 2.22, back: -2.25 } } };
+const CARS = { e46: { name: 'E46 Compact', voice: [1, 1], build: buildCar, wheel: .31, box: [1, 1.5, -2.32, 2.12], size: { half: .86, front: 2.05, back: -2.17 } }, tourneo: { name: 'Tourneo Connect', voice: [.74, .6], build: buildTourneo, wheel: .33, box: [1.12, 1.95, -2.42, 2.32], size: { half: .92, front: 2.2, back: -2.3 } }, e36: { name: 'E36 Touring', voice: [.95, .95], build: buildE36, wheel: .317, box: [1.0, 1.47, -2.44, 2.2], size: { half: .85, front: 2.11, back: -2.32 } }, t2: { name: 'VW T2', voice: [.68, .5], build: buildT2, wheel: .33, box: [1.02, 2.05, -2.38, 2.36], size: { half: .87, front: 2.22, back: -2.25 } }, rx: { name: 'RX Supercar', voice: [1.12, 1.1], build: buildRx, wheel: .325, box: [1.06, 1.62, -2.24, 2.1], size: { half: .93, front: 1.98, back: -2.02 } } };
 let carId = 'e46'; try { const saved = localStorage.getItem('drift-car'); if (Object.hasOwn(CARS, saved)) carId = saved; } catch { /* storage is optional */ }
 let model = null, flames = null, reflections = null, damage = null;
 const smoke = createSmoke(scene), skids = createSkids(scene);
@@ -60,6 +61,7 @@ const MAPS = {
   cauldron: { name: 'Raganas katls', build: group => circuit(group, 'cauldron') },
   jumps: { name: 'Jump park', build: group => circuit(group, 'jumps') },
   bikernieki: { name: 'Biķernieki', build: group => circuit(group, 'bikernieki') },
+  bikerx: { name: 'Biķernieki RX', build: group => circuit(group, 'bikerx') },
   riga: { name: 'Riga streets', build: async group => (await import('./riga.js')).buildRiga(group, { groundMaterial: createGroundMaterial(), pavementMaterial: createPavementMaterial() }) },
 };
 // The start screen has a place of its own: the car in front of the roastery. The chosen map is loaded meanwhile, but not shown.
@@ -228,7 +230,7 @@ const air = { y: 0, vy: 0, up: 0, ground: 0 };
 // On a track the car goes back on the road where it is, still rolling, and the lap goes on.
 function reset(fresh = false) {
   const T = city.track, here = T && !fresh && started ? (T.follow ? T.follow(car.x, car.z, laps?.at).s : T.locate(car.x, car.z).s) : null;
-  if (here !== null) { const [x, z] = T.pathAt(here), [tx, tz] = T.dirAt(here); car = createCar(x, z, Math.atan2(tx, tz)); car.u = 8; car.wheel = car.back = 8 / CAR.wheelR; car.gear = 1; }
+  if (here !== null) { const way = T.branchAt?.(car.x, car.z), [x, z] = way ? [way.x, way.z] : T.pathAt(here), [tx, tz] = T.dirAt(here); car = createCar(x, z, way ? way.h : Math.atan2(tx, tz)); car.u = 8; car.wheel = car.back = 8 / CAR.wheelR; car.gear = 1; }
   else { const p = gridPlace(city, together.slot); car = createCar(p.x, p.z, p.h); laps?.stop(); lapFirst = true; damage.repair(); chips.clear(); }
   line?.restart(); camYaw = car.h; lean = { roll: 0, pitch: 0 }; Object.assign(air, { y: city.snow || city.hills ? level(car.x, car.z).y : 0, vy: 0, up: 0 }); air.ground = air.y; if (here !== null) return;
   for (const c of cones) Object.assign(c, { x: c.home[0], z: c.home[1], y: 0, vx: 0, vz: 0, vy: 0, tilt: 0, yaw: 0, hit: false });
@@ -391,12 +393,12 @@ function hillDrive(dt) {
 let jumped = 0, leftAt = [0, 0];
 function landed(seconds, metres) { model.pop?.(); if (flow.jump(seconds, metres)) sound?.cheer(nearCrowd()); }
 // Grass is slippery and gravel slows the car down hard. Asphalt and kerbs grip fully.
-let off = 0, sunk = 0;
+let off = 0, sunk = 0, loose = 0;                     // shares of the four wheels: off the road, in a gravel trap, and on a road of packed gravel
 function trackDrive(dt) {
-  off = sunk = 0; for (const [l, f] of [[.74, CAR.a], [-.74, CAR.a], [.74, -CAR.b], [-.74, -CAR.b]]) { const u = city.under(...world(l, f)); if (u) off += .25; if (u === 2) sunk += .25; }
-  Object.assign(now, tune, { calm: 1, surface: 1 - .42 * off + .04 * sunk });
+  off = sunk = loose = 0; for (const [l, f] of [[.74, CAR.a], [-.74, CAR.a], [.74, -CAR.b], [-.74, -CAR.b]]) { const u = city.under(...world(l, f)); if (u === 3) { loose += .25; continue; } if (u) off += .25; if (u === 2) sunk += .25; }
+  Object.assign(now, tune, { calm: 1, surface: 1 - .42 * off + .04 * sunk - .27 * loose });
   if (city.hills && air.up > .06) return;
-  const speed = Math.hypot(car.u, car.v), k = Math.exp(-(off * .16 + sunk * Math.min(1.5, .2 + 9 / (speed + 6)) * Math.min(1, .12 + speed / 9)) * dt); if (speed > 1) { car.u *= k; car.v *= k; }
+  const speed = Math.hypot(car.u, car.v), k = Math.exp(-(off * .16 + loose * .035 + sunk * Math.min(1.5, .2 + 9 / (speed + 6)) * Math.min(1, .12 + speed / 9)) * dt); if (speed > 1) { car.u *= k; car.v *= k; }
 }
 const worn = {};
 function advance(dt, input) {
@@ -440,7 +442,7 @@ function effects(dt, input) {
     if (splash && slip > 4 && Math.random() < 0.18) smoke.grit(x, y + 0.06, z, vx * 0.5, vz * 0.5);
   });
   const pulling = CAR.fwd && front > rear;             // smoke comes from the axle that slides most
-  puffs += Math.min(95, Math.max(rear, CAR.fwd ? front : 0) * 13) * (1 - 0.75 * wet) * (city.dry ? 1 - off : 1) * (flying ? 0 : 1) * dt;
+  puffs += Math.min(95, Math.max(rear, CAR.fwd ? front : 0) * 13) * (1 - 0.75 * wet) * (city.dry ? 1 - Math.max(off, loose) : 1) * (flying ? 0 : 1) * dt;
   while (puffs > 1) {
     puffs--;
     const [x, z] = world((Math.random() < .5 ? t : -t) + (Math.random() - .5) * .2, pulling ? CAR.a - .3 : -CAR.b - .15), kick = pulling || !CAR.fwd ? car.wheel * CAR.wheelR - car.u : 0;
@@ -450,7 +452,7 @@ function effects(dt, input) {
   engineSmoke(dt, vx, vz);
   const heard = { wet, speed, air: flying ? 1 : 0 };
   if (city.dry) {
-    Object.assign(heard, { gravel: sunk, grass: Math.max(0, off - sunk), wet: 0 });
+    Object.assign(heard, { gravel: Math.max(sunk, loose * .55), grass: Math.max(0, off - sunk), wet: 0 });
     const T = city.track; heard.kerb = Math.min(1, [[t, CAR.a], [-t, CAR.a], [t, -CAR.b], [-t, -CAR.b]].reduce((q, [l, f]) => { const at = T.locate(...world(l, f)), a = Math.abs(at.d) - T.HALF; return q + (a > 0 && a < T.KERB ? T.kerbAt(at.s, at.d) * .5 : 0); }, 0));
     heard.crowd = nearCrowd();
   }
@@ -501,7 +503,7 @@ function draw(dt, input) {
   model.car.position.set(car.x, lift.y, car.z); model.car.rotation.set(lift.pitch, car.h, lift.roll, 'YXZ');
   lean.roll += (car.ay * 0.0085 - lean.roll) * ease(8); lean.pitch += (-car.ax * 0.0065 - lean.pitch) * ease(8);
   model.body.rotation.set(lean.pitch, 0, lean.roll); lift.bump *= 1 - ease(9); model.body.position.y = CARS[carId].bodyY - lift.bump;
-  spin[0] += (CAR.fwd ? car.wheel : car.u / CAR.wheelR) * dt; spin[1] += (CAR.fwd ? car.back : car.wheel) * dt;
+  spin[0] += (CAR.fwd ? car.wheel : CAR.awd ? car.back : car.u / CAR.wheelR) * dt; spin[1] += (CAR.fwd ? car.back : car.wheel) * dt;
   if (model.update?.(dt)) sound?.hit(.16);
   model.wheels.forEach((w, i) => { w.spin.rotation.x = spin[i >> 1]; if (i < 2) w.pivot.rotation.y = car.steer; }); model.helm.rotation.z = -car.steer * 3.2;
   model.glow.value += (((car.reversing ? input.gas : input.brake) || input.hand ? 1 : 0) - model.glow.value) * ease(25);
@@ -539,6 +541,7 @@ function draw(dt, input) {
     if (shown.advice !== now) { shown.advice = now; for (const e of $('legend').children) e.classList.toggle('on', e.dataset.do === now); }
   }
   if (laps) { laps.on = aids.ghost && !together.race; if (started) lapEvent(laps.update(dt, car.x, lift.y, car.z, car.h, lapFirst)); lapFirst = false; showLap(); }
+  if (started && city.track?.branchAt?.(car.x, car.z)?.joker) flow.joker();
   if (started && city.track?.streetAt) { const s = city.track.streetAt(laps.at); if (s !== street) { street = s; note(s, 2200); } } else street = '';
   together.update(dt, (...a) => smoke.puff(a[0], a[1], a[2], a[3], a[4], a[5]));
   reflections.update();

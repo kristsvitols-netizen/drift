@@ -7,7 +7,7 @@ const ROW = 8, NOSE = 2.9, SIDE = 3.6;               // metres from one row to t
 // Where car `n` starts. On a track the boxes stand one behind the other on alternate sides; in the city two and two.
 export function gridPlace(city, n) {
   const T = city.track; if (!T) { const { x, z, h } = city.spawn, s = Math.sin(h), c = Math.cos(h), back = ROW * (n >> 1), side = n % 2 ? city.gridWidth ?? 0 : 0; return { x: x - s * back + c * side, z: z - c * back - s * side, h }; }
-  const s = T.START - n * ROW - NOSE, d = n % 2 ? SIDE : -SIDE, [x, z] = T.beside(s, d), [tx, tz] = T.dirAt(s); return { x, z, h: Math.atan2(tx, tz) };
+  const P = T.GRID?.plan ?? T, s = (T.GRID?.s ?? T.START) - n * ROW - NOSE, d = n % 2 ? SIDE : -SIDE, [x, z] = P.beside(s, d), [tx, tz] = P.dirAt(s); return { x, z, h: Math.atan2(tx, tz) };
 }
 function picture(n) {
   const c = document.createElement('canvas'); c.width = 256; c.height = 512; const g = c.getContext('2d');
