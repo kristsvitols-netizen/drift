@@ -246,7 +246,7 @@ export function buildCity(scene, { groundMaterial, pavementMaterial }) {
 
   // Rocket Bean billboards on the two planted strips by the car park, one looking each way.
   billboards(scene, [[61.4, KERB, -4, Math.PI / 2], [61.1, KERB, -4, -Math.PI / 2], [138.6, KERB, 0, -Math.PI / 2], [138.9, KERB, 0, Math.PI / 2]], { w: 6.4, h: 3.2, foot: 2.2, boxes });
-  return { boxes, circles, cones: cones.map(([x, z]) => ({ x, z, home: [x, z] })), coneMesh, lamps, groundY, bounds: { ...EDGE }, minimap };
+  return { boxes, circles, cones: cones.map(([x, z]) => ({ x, z, home: [x, z] })), coneMesh, lamps, groundY, signs, bounds: { ...EDGE }, minimap };
 }
 
 // Draws the street map to fill a square canvas of `size`. Returns the scale and offsets: map x = ox + x * scale, map y = oy + z * scale.
