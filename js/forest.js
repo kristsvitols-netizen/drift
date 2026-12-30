@@ -3,7 +3,7 @@
 import { billboards } from './brand.js';
 import * as THREE from 'three';
 import { surface, noiseTex } from './surfaces.js';
-import { SUN, SUN_GLSL } from './sky.js';
+import { SUN_GLSL, WARM, DIM } from './sky.js';
 import { particleUniforms } from './effects.js';
 import { clamp, lerp, sm, fbm, rnd } from './maths.js';
 
@@ -58,9 +58,9 @@ function terrain(group, T) {
     roughnessFactor = mix(.8, mix(mix(.82, .62, press), .20, icy), wRough);`, `
     { vec3 toEye = normalize(cameraPosition - vW), nW = normalize((vec4(normal, 0.) * viewMatrix).xyz); float back = pow(max(dot(-toEye, ${SUN_GLSL}), 0.), 3.), wrap = clamp((dot(nW, ${SUN_GLSL}) + .5) / 1.5, 0., 1.);
       // Snow lets light in and gives it back: warm towards the sun, blue in the shade. Single crystals flash.
-      outgoingLight += through * diffuseColor.rgb * (vec3(1.1, .62, .34) * (.10 + .75 * back) * wrap * smoothstep(${(HALF - .2).toFixed(1)}, ${(HALF + 1.2).toFixed(1)}, a) + vec3(.020, .045, .085));
+      outgoingLight += through * diffuseColor.rgb * (vec3(1.1, .62, .34) * ${WARM} * (.10 + .75 * back) * wrap * smoothstep(${(HALF - .2).toFixed(1)}, ${(HALF + 1.2).toFixed(1)}, a) + vec3(.020, .045, .085) * ${DIM});
       vec2 cell = floor(w * 40.); float r1 = hash2(mod(cell, 517.)), far = length(vViewPosition); vec3 fl = normalize(vec3(hash2(mod(cell + 3.1, 517.)) - .5, .75, hash2(mod(cell + 7.7, 517.)) - .5));
-      outgoingLight += wRough * vec3(9., 6., 4.) * step(.88, r1) * pow(max(dot(fl, normalize(${SUN_GLSL} + toEye)), 0.), 180.) * (1. - smoothstep(7., 24., far));
+      outgoingLight += wRough * vec3(9., 6., 4.) * ${WARM} * step(.88, r1) * pow(max(dot(fl, normalize(${SUN_GLSL} + toEye)), 0.), 180.) * (1. - smoothstep(7., 24., far));
       outgoingLight *= mix(1., .30, shade * wContact); outgoingLight += lampLight(vW) * diffuseColor.rgb; }`, extra);
 
   // The strip: one row a metre, columns close together where the banks are.
@@ -141,7 +141,7 @@ function forest(group, T, renderer) {
         vec3 col = diffuseColor.rgb; float sn = smoothstep(.35, .75, min(col.r, col.b)) * (1. - trunk), inn = vMapUv.y; col *= mix(.30, 1., smoothstep(0., .75, inn)); col = mix(col, col * vec3(.26, .62, .44), 1. - sn); col *= mix(.85, .92, sn);
         float bk = texture2D(noiseTex, vec2(vMapUv.y * 1.3, vH * .22)).b; col = mix(col, vec3(.075, .052, .038) * (.4 + 1.3 * bk), trunk); diffuseColor.rgb = col;`)
       .replace('#include <opaque_fragment>', `float occT = mix(.16, 1., smoothstep(.4, 9., vH)) * mix(mix(.45, 1., smoothstep(.10, .95, inn)), .6, trunk); outgoingLight *= occT;
-        outgoingLight += through * vec3(4.6, 2.6, 1.4) * pow(max(dot(normalize(vWp - cameraPosition), ${SUN_GLSL}), 0.), 4.) * occT * (sn * .045 + (1. - sn) * vec3(.003, .010, .004));
+        outgoingLight += through * vec3(4.6, 2.6, 1.4) * ${WARM} * pow(max(dot(normalize(vWp - cameraPosition), ${SUN_GLSL}), 0.), 4.) * occT * (sn * .045 + (1. - sn) * vec3(.003, .010, .004));
         #include <opaque_fragment>`);
   };
   const near = KIND.map(([H, w], i) => spruce(i + 1, H, w, .54, 1.34, 3)), middle = KIND.map(([H, w], i) => spruce(i + 1, H, w, .25, 1.9, 2));
@@ -165,7 +165,7 @@ function forest(group, T, renderer) {
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         float sn = smoothstep(.35, .75, min(diffuseColor.r, diffuseColor.b)), sx = (fract(vMapUv.x * 4.) - .5) * 2.; vec3 e = normalize(vec3(cameraPosition.x - vWp.x, 0., cameraPosition.z - vWp.z)), side = vec3(e.z, 0., -e.x);
         normal = normalize((viewMatrix * vec4(normalize(side * sx * .8 + vec3(0., .55, 0.) + e * .45), 0.)).xyz); diffuseColor.rgb *= mix(vec3(.26, .54, .42), vec3(.80), sn);`)
-      .replace('#include <opaque_fragment>', `outgoingLight *= mix(.18, 1., smoothstep(.02, .52, vMapUv.y)); outgoingLight += through * vec3(4.6, 2.6, 1.4) * pow(max(dot(normalize(vWp - cameraPosition), ${SUN_GLSL}), 0.), 4.) * sn * .022;
+      .replace('#include <opaque_fragment>', `outgoingLight *= mix(.18, 1., smoothstep(.02, .52, vMapUv.y)); outgoingLight += through * vec3(4.6, 2.6, 1.4) * ${WARM} * pow(max(dot(normalize(vWp - cameraPosition), ${SUN_GLSL}), 0.), 4.) * sn * .022;
         #include <opaque_fragment>`); };
   const castMat = new THREE.MeshBasicMaterial({ map: atlas.texture, alphaTest: .35, side: THREE.DoubleSide, colorWrite: false, depthWrite: false }); castMat.onBeforeCompile = toSun; castMat.name = 'spruce-cast';
   const depthMat = new THREE.MeshDepthMaterial({ map: atlas.texture, alphaTest: .35, side: THREE.DoubleSide }); depthMat.onBeforeCompile = toSun; depthMat.name = 'spruce-depth';
@@ -252,7 +252,7 @@ function snowfall(group) {
       void main(){ vec3 box = vec3(44., 18., 44.), q = position * box; q.y -= time * (1.1 + position.x * .7); q.xz += vec2(sin(time * .7 + position.z * 40.), cos(time * .5 + position.x * 40.)) * .6 + time * vec2(.9, .3);
       vec3 c = cameraPosition; q = c + mod(q - c, box) - box * .5; vec4 v = viewMatrix * vec4(q, 1.); float d = -v.z; ray = normalize(q - c); gl_Position = projectionMatrix * v; float px = .022 * scale / max(d, .1); gl_PointSize = clamp(px, 1.4, 14.);
       a = show * min(1., px / 1.4) * smoothstep(.7, 2.5, d) * (1. - smoothstep(14., 22., d)); if (a <= 0.) gl_Position = vec4(2.); }`,
-    fragmentShader: `varying float a; varying vec3 ray; void main(){ float r = length(gl_PointCoord - .5) * 2.; vec3 c = vec3(.45, .45, .55) + vec3(2.4, 1.3, .7) * pow(max(dot(ray, ${SUN_GLSL}), 0.), 4.); gl_FragColor = vec4(c, a * .8 * smoothstep(1., .35, r)); }` });
+    fragmentShader: `varying float a; varying vec3 ray; void main(){ float r = length(gl_PointCoord - .5) * 2.; vec3 c = vec3(.45, .45, .55) * ${DIM} + vec3(2.4, 1.3, .7) * ${WARM} * pow(max(dot(ray, ${SUN_GLSL}), 0.), 4.); gl_FragColor = vec4(c, a * .8 * smoothstep(1., .35, r)); }` });
   const o = new THREE.Points(g, m); o.frustumCulled = false; o.renderOrder = 6; o.userData.ground = true; group.add(o); const size = new THREE.Vector2();
   o.onBeforeRender = (r, _s, cam) => { const t = r.getRenderTarget(); scale.value = (t ? t.height : r.getDrawingBufferSize(size).y) * cam.projectionMatrix.elements[5] / 2; m.uniformsNeedUpdate = true; };
   return dt => { time.value += dt; };

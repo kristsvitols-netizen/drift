@@ -1,0 +1,15 @@
+Recordings used in the game. All are CC0 1.0 (public domain): free to use, change and share, no credit needed.
+https://creativecommons.org/publicdomain/zero/1.0/
+
+engine.wav
+  "Import car revs on Chassis Dyno with Turbo" by editboy23: a Toyota Supra, a turbocharged straight six, revved on a dyno.
+  https://freesound.org/people/editboy23/sounds/496171/
+
+hits.wav (crashes, bumps, landings, scraping along a barrier)
+  Impact Sounds by Kenney: https://kenney.nl/assets/impact-sounds
+  75 CC0 breaking / falling / hit SFX and 100 CC0 SFX by rubberduck:
+  https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx and https://opengameart.org/content/100-cc0-sfx
+  Crash Collision by qubodup: https://opengameart.org/content/crash-collision
+  Mechanical Explosion by spring-spring: https://opengameart.org/content/mechanical-explosion
+
+They were cut into loops and mixed by tools/make-sounds.py. All other sounds are made in the browser by js/sound-synth.js.

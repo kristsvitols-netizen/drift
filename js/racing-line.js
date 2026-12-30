@@ -6,10 +6,10 @@ import { clamp } from './maths.js';
 // What a careful driver gets out of the car on each track, in m/s²: `grip(s)` in corners, `brake(s)` when slowing down, `launch` when speeding up.
 export const SKILL = {
   circuit: () => ({ grip: () => 8.8, brake: () => 7.6, launch: 6 }),
-  ring: () => ({ grip: () => 8.8, brake: () => 7.6, launch: 6 }),
+  ring: () => ({ grip: () => 8.2, brake: () => 6.9, launch: 6 }),
   // Slower over the ramp: about 90 km/h is enough for a long jump and still lands on the road.
-  cauldron: track => ({ grip: s => track.onRamp(s, 4) ? 6 : 8.6, brake: () => 7.2, launch: 6 }),
-  lake: () => ({ grip: () => 3.6, brake: () => 3.2, launch: 3, power: 60 }),
+  cauldron: track => ({ grip: s => track.onRamp(s, 4) ? 6 : 8, brake: () => 6.5, launch: 6 }),
+  lake: () => ({ grip: () => 3, brake: () => 2.7, launch: 3, power: 60 }),
   forest: track => { const ice = s => track.onIce(...track.pathAt(s)); return { grip: s => 5.6 - 2 * ice(s), brake: s => 5 - 1.8 * ice(s), launch: 3.8, power: 72 }; },
 };
 const roads = new Map();                               // the road worked out once for each track
