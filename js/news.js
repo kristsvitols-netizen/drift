@@ -1,6 +1,7 @@
 // What changed, newest first. Add an entry with every update: the start screen shows the first one's date,
 // and lights up for players who have not seen it yet.
 export const NEWS = [
+  { id: 13, date: '30 December 2026', items: ['Shared records: see the best laps and drift points of everyone who plays', 'Race the ghost of another player\'s best lap, also when they are away'] },
   { id: 12, date: '30 December 2026', items: ['Phones: the start screen shows the roastery and your car, and the choices open with a tap'] },
   { id: 11, date: '30 December 2026', items: ['Crashes ring like metal: a car, a barrier, a wall and a tree each sound different', 'Evening sounds on the start screen, clicks, and the engine starts when you press Drive', 'New countdown tones'] },
   { id: 10, date: '30 December 2026', items: ['Start screen: the new Rocket Bean roastery in the evening'] },

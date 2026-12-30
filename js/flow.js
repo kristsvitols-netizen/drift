@@ -16,7 +16,7 @@ const MODES = {
 };
 const byLap = m => m === 'laps' || m === 'driftlaps', sliding = m => m === 'drift' || m === 'driftlaps', ROUNDS = [3, 5, 10];
 
-// game: { cars, maps, clock, note, sound, useMap, useCar, begin(hold), leave(), menuView(), together, carId, mapId }
+// game: { shared, chase(lap), rival, cars, maps, clock, note, sound, useMap, useCar, begin(hold), leave(), menuView(), together, carId, mapId }
 export function createFlow(game) {
   let screen = 'menu', mode = 'free', round = null, wantGo = false;
   const store = (k, v) => { try { if (v === undefined) return JSON.parse(localStorage.getItem(k)); localStorage.setItem(k, JSON.stringify(v)); } catch { return null; } };
@@ -34,8 +34,8 @@ export function createFlow(game) {
   const medalFor = (id, m, v) => v === null ? 0 : m === 'laps' ? F.targets(id).filter(t => v <= t).length : F.prizes(id, m).filter(p => v >= p).length;
 
   // ---------- Screens ----------
-  const SIDES = ['tune', 'duo', 'help', 'news', 'spots'];
-  function side(id) { for (const s of SIDES) $(s).hidden = s !== id; if (id === 'duo') game.together().show(); if (id === 'spots') spotList(); if (id) $(id).querySelector('[data-close]').focus({ preventScroll: true }); }
+  const SIDES = ['tune', 'duo', 'help', 'news', 'spots', 'records'];
+  function side(id) { for (const s of SIDES) $(s).hidden = s !== id; if (id === 'duo') game.together().show(); if (id === 'spots') spotList(); if (id === 'records') { game.shared.call(); recordList(); } if (id) $(id).querySelector('[data-close]').focus({ preventScroll: true }); }
   const openSide = () => SIDES.find(s => !$(s).hidden) ?? null;
   function show(name) {
     screen = name; document.body.dataset.screen = name; for (const s of ['menu', 'pause', 'result']) $(s).hidden = s !== name; $('hud').hidden = name === 'menu'; side(null);
@@ -66,7 +66,32 @@ export function createFlow(game) {
       t.append(v === null ? INFO[id] ? `${INFO[id].km.toFixed(1)} km` : `★ ${spots.total}/${spots.list.length * 3}` : m === 'laps' ? game.clock(v) : num(v));
     }
     $('car-is').textContent = game.cars[game.carId].name; $('choose').textContent = `${game.maps[game.mapId]?.name ?? ''}, ${MODES[mode].name.toLowerCase()}: change`;
-    if (game.mapId) $('about').textContent = MODES[mode].about(game.mapId, F);
+    if (game.mapId) $('about').textContent = MODES[mode].about(game.mapId, F); records();
+  }
+
+  // ---------- Everybody's records on this map ----------
+  const KIND = () => game.mapId === 'city' || mode === 'drift' ? 'run' : mode === 'driftlaps' ? `laps${rounds}` : 'laps', said = (kind, v) => kind === 'laps' ? game.clock(v) : num(v);
+  const SAYS = { off: 'Records are shared when you play on claude.ai. These are from this device.', wait: 'Connecting to the shared records…', on: 'Everyone who can open the game sees these records, with names.', late: 'The shared records can\'t be reached right now. Yours are kept on this device.', read: 'You can see the records here, but yours stay on this device: your access is view only. The owner can change it in the Share menu.', none: 'Sign in to claude.ai to see and share records.', lost: 'The connection to the records was lost. Reload the page to get it back.' };
+  function records() { if (!game.mapId) return; const kind = KIND(), top = game.shared.list(kind, game.mapId)[0]; $('record-top').hidden = !top; if (top) $('record-top').textContent = `Record here: ${top.name}, ${said(kind, top.v)}`; if (!$('records').hidden) recordList(); }
+  function recordList() {
+    const id = game.mapId, make = (tag, text, name = '') => { const e = document.createElement(tag); e.textContent = text; e.className = name; return e; }, parts = []; $('records-state').textContent = SAYS[game.shared.state]; $('records-map').textContent = game.maps[id]?.name ?? '';
+    for (const [kind, title] of [['laps', 'Fastest lap'], ['run', 'Drift run'], ...ROUNDS.map(n => [`laps${n}`, `Drift laps, ${n} laps`])]) {
+      if (kind !== 'run' && id === 'city') continue; const all = game.shared.list(kind, id); if (!all.length && !['laps', 'run'].includes(kind)) continue;
+      parts.push(make('h3', title)); if (!all.length) { parts.push(make('p', 'Nobody yet.')); continue; }
+      const ol = make('ol', '', 'ranks'); for (const q of all) {
+        const li = make('li', '', q.me ? 'me' : ''); li.append(make('span', q.name), make('b', said(kind, q.v)), make('small', game.cars[q.car].name));
+        if (kind === 'laps' && !q.me) { const now = game.rival?.id === q.id && game.rival.car === q.car, b = make('button', loading === q.id ? 'Loading…' : now ? 'Stop chasing' : 'Race the ghost'); b.dataset.k = q.id; b.setAttribute('aria-label', `${b.textContent}: ${q.name}`); b.disabled = !!loading; b.addEventListener('click', () => now ? stopChase() : chase(q)); li.append(b); }
+        ol.append(li);
+      } parts.push(ol);
+    }
+    const had = $('records-list').contains(document.activeElement) ? document.activeElement.dataset.k : null; $('records-list').replaceChildren(...parts); if (had) [...$('records-list').querySelectorAll('button')].find(b => b.dataset.k === had)?.focus({ preventScroll: true });
+  }
+  let loading = null;
+  function stopChase() { game.chase(null); recordList(); }
+  // Fetches the ghost and starts a lap run against it.
+  async function chase(q) {
+    const map = game.mapId; loading = q.id; recordList(); const g = await game.shared.ghost(q.id, map, q.car); loading = null; recordList(); if (map !== game.mapId || $('records').hidden) return;
+    if (!g) { $('records-state').textContent = 'That ghost could not load. Try again in a moment.'; return; } game.chase(g); game.fill(); setMode('laps'); begin();
   }
   function setMode(m) { mode = m; store('drift-mode', m); cards(); }
   $('cars').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { game.useCar(b.dataset.car); cards(); } });
@@ -96,11 +121,11 @@ export function createFlow(game) {
   }
   const goal = (id, m, got) => got === 3 ? 'Gold. There is nothing higher.' : `${got ? `${MEDALS[got][0].toUpperCase()}${MEDALS[got].slice(1)}. ` : ''}Next: ${MEDALS[got + 1]} at ${m === 'laps' ? game.clock(F.targets(id)[got]) : num(F.prizes(id, m)[got])}.`;
   function endLaps() {
-    bank(); const id = game.mapId, best = Math.min(...round.laps), got = medalFor(id, 'laps', best), record = round.was === null || best < round.was;
-    game.sound()?.lap(true); finish(record ? 'New best lap' : 'Run finished', game.clock(best), got, goal(id, 'laps', got), [...round.laps.map((t, i) => [`Lap ${i + 1}`, game.clock(t), t === best]), ...(record && round.was === null ? [] : [['Your best before', game.clock(round.was)]]), ['Drift points', num(total)]]);
+    bank(); const id = game.mapId, best = Math.min(...round.laps), got = medalFor(id, 'laps', best), record = round.was === null || best < round.was, R = game.rival, won = R && best < R.time;
+    game.sound()?.lap(true); finish(won ? `You beat ${R.name}` : record ? 'New best lap' : 'Run finished', game.clock(best), got, goal(id, 'laps', got), [...round.laps.map((t, i) => [`Lap ${i + 1}`, game.clock(t), t === best]), ...(R ? [[`${R.name}, best lap`, game.clock(R.time)]] : []), ...(record && round.was === null ? [] : [['Your best before', game.clock(round.was)]]), ['Drift points', num(total)]]);
   }
   function endDrift() {
-    bank(); const id = game.mapId, m = round.mode, got = medalFor(id, m, total), record = total > 0 && (round.was === null || total > round.was); if (record) store(runKey(id, m), Math.round(total)); if (round.last) round.laps[round.laps.length - 1] += total - round.mark;
+    bank(); const id = game.mapId, m = round.mode, got = medalFor(id, m, total), record = total > 0 && (round.was === null || total > round.was); if (record) { store(runKey(id, m), Math.round(total)); game.shared.add(m === 'drift' ? 'run' : `laps${round.rounds}`, id, game.carId); } if (round.last) round.laps[round.laps.length - 1] += total - round.mark;
     game.sound()?.lap(record); const most = Math.max(...round.laps);
     finish(record ? 'New best run' : m === 'drift' ? "Time's up" : `${round.rounds} laps finished`, num(total), got, goal(id, m, got), [...round.laps.map((v, i) => [`Lap ${i + 1}`, num(v), v === most && v > 0]), ...(m === 'driftlaps' ? [['Total', num(total), true], ['Time', game.clock(round.time)]] : []), ['Best slide', num(round.top)], ...(round.was === null ? [] : [['Your best before', num(round.was)]])]);
   }
@@ -170,7 +195,7 @@ export function createFlow(game) {
     label(fresh); b.addEventListener('click', () => { side('news'); store('drift-news', NEWS[0].id); label(false); }); if (!fresh) store('drift-news', NEWS[0].id); }
 
   return {
-    modes: Object.keys(MODES), spots, begin, drive, menu, pause, lap, crash, jump, update, cards, side, refocus, get screen() { return screen; }, get mode() { return mode; }, setMode, get round() { return round; }, get total() { return total; }, get front() { return small.matches && !$('menu').classList.contains('choose'); }, get openSide() { return openSide(); },
+    modes: Object.keys(MODES), spots, begin, drive, menu, pause, lap, crash, jump, update, cards, records, side, refocus, get screen() { return screen; }, get mode() { return mode; }, setMode, get round() { return round; }, get total() { return total; }, get front() { return small.matches && !$('menu').classList.contains('choose'); }, get openSide() { return openSide(); },
     get held() { return waiting(); }, get over() { return screen === 'result'; },
     // The map is ready; Drive may have been pressed while it was loading.
     ready() { cards(); if (wantGo) begin(); },
