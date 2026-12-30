@@ -21,6 +21,7 @@ import { createFlow } from './flow.js';
 import { createShared } from './shared.js';
 import { createPhoto } from './photo.js';
 import { buildRoastery, HOME } from './roastery.js';
+import { coffeeStand } from './coffee.js';
 import { createDamage, createChips, LEAST } from './damage.js';
 import { createCar, step, CAR, DEFAULT_TUNE, useSpec } from './physics.js';
 
@@ -54,7 +55,7 @@ voiceOf();
 const circuit = async (group, id) => { const [{ circuitBuilder }, plan] = await Promise.all([import('./circuit.js'), import(`./${id}-plan.js`)]); return circuitBuilder(plan.default)(group); };
 const winter = async (group, id) => { const [{ winterBuilder }, plan] = await Promise.all([import('./forest.js'), import(`./${id}-plan.js`)]); return winterBuilder(plan)(group, renderer); };
 const MAPS = {
-  city: { name: 'City', build: async group => (group.add((await import('./city-spots.js')).paintSpots(groundAt)), { ...buildCity(group, { groundMaterial: createGroundMaterial(), pavementMaterial: createPavementMaterial() }), spawn: SPAWN, gridWidth: -7 }) },
+  city: { name: 'City', build: async group => { group.add((await import('./city-spots.js')).paintSpots(groundAt)); const made = buildCity(group, { groundMaterial: createGroundMaterial(), pavementMaterial: createPavementMaterial() }); coffeeStand(group, made.boxes); return { ...made, spawn: SPAWN, gridWidth: -7 }; } },
   forest: { name: 'Winter forest', build: group => winter(group, 'forest') },
   lake: { name: 'Frozen lake', build: group => winter(group, 'lake') },
   circuit: { name: 'Race track', build: group => circuit(group, 'circuit') },
@@ -241,7 +242,7 @@ const air = { y: 0, vy: 0, up: 0, ground: 0 };
 function reset(fresh = false) {
   const old = car, T = city.track, here = T && !fresh && started ? (T.follow ? T.follow(car.x, car.z, laps?.at).s : T.locate(car.x, car.z).s) : null;
   if (here !== null) { const way = T.branchAt?.(car.x, car.z), [x, z] = way ? [way.x, way.z] : T.pathAt(here), [tx, tz] = T.dirAt(here); car = createCar(x, z, way ? way.h : Math.atan2(tx, tz)); car.u = 8; car.wheel = car.back = 8 / CAR.wheelR; car.gear = 1; }
-  else { const p = gridPlace(city, together.slot); car = createCar(p.x, p.z, p.h); laps?.stop(); lapFirst = true; if (!city.derby || fresh || !started) { damage.repair(); chips.clear(); } }
+  else { const p = !fresh && started && flow.rescue(car) || gridPlace(city, together.slot); car = createCar(p.x, p.z, p.h); laps?.stop(); lapFirst = true; if (!city.derby || fresh || !started) { damage.repair(); chips.clear(); } }
   if (city.derby) { if (fresh || !started) city.derby.reset(carId); else Object.assign(car, createCar(old.x, old.z, Math.atan2(-old.x, -old.z))); }
   line?.restart(); camYaw = car.h; lean = { roll: 0, pitch: 0 }; Object.assign(air, { y: city.snow || city.hills ? level(car.x, car.z).y : 0, vy: 0, up: 0 }); air.ground = air.y; if (here !== null) return;
   for (const c of cones) Object.assign(c, { x: c.home[0], z: c.home[1], y: 0, vx: 0, vz: 0, vy: 0, tilt: 0, yaw: 0, hit: false });
@@ -489,7 +490,7 @@ function drawMap() {
   if (!mapImage) { mapImage = document.createElement('canvas'); mapImage.width = mapImage.height = size * 2; mapInfo = city.minimap(mapImage.getContext('2d'), size * 2); }
   map.clearRect(0, 0, size * 2, size * 2); map.drawImage(mapImage, 0, 0);
   if (city.derby) { map.fillStyle = '#e0b072'; for (const [x, z] of city.derby.boxDots()) map.fillRect(mapInfo.ox + x * mapInfo.scale - 2, mapInfo.oy + z * mapInfo.scale - 2, 4, 4); }
-  for (const [x, z, color] of city.derby ? [...together.dots(), ...city.derby.dots()] : together.dots()) { map.fillStyle = color; map.strokeStyle = '#1c1424'; map.lineWidth = 3; map.beginPath(); map.arc(mapInfo.ox + x * mapInfo.scale, mapInfo.oy + z * mapInfo.scale, 9, 0, 7); map.stroke(); map.fill(); }
+  for (const [x, z, color] of [...together.dots(), ...(city.derby?.dots() ?? []), ...flow.coffee.dots()]) { map.fillStyle = color; map.strokeStyle = '#1c1424'; map.lineWidth = 3; map.beginPath(); map.arc(mapInfo.ox + x * mapInfo.scale, mapInfo.oy + z * mapInfo.scale, 9, 0, 7); map.stroke(); map.fill(); }
   map.save(); map.translate(mapInfo.ox + car.x * mapInfo.scale, mapInfo.oy + car.z * mapInfo.scale); map.rotate(Math.PI - car.h);
   map.fillStyle = '#ff5a3c'; map.strokeStyle = '#fff6ee'; map.lineWidth = 3; map.beginPath(); map.moveTo(0, -13); map.lineTo(9, 11); map.lineTo(0, 6); map.lineTo(-9, 11); map.closePath(); map.stroke(); map.fill(); map.restore();
 }
@@ -614,7 +615,7 @@ photo = createPhoto({ camera, graphics, note, name: () => mapId, room: clearBack
   options: pan => ({ ...stage(), pan }),
   // The racing line and the ghosts are for driving; they stay out of the picture.
   clean(on) { if (line) line.group.visible = !on && aids.line; if (on && laps) { laps.ghost.visible = false; if (laps.rival) laps.rival.body.ghost.visible = false; } } });
-const flow = createFlow({ photo: on => photo.show(on), shared: board, chase, get rival() { return rival; }, cars: CARS, maps: MAPS, clock: clockText, note, useMap, useCar, sound: () => sound, together: () => together, fill: fillScreen, get carId() { return carId; }, get mapId() { return mapId; }, get busy() { return mapBusy; },
+const flow = createFlow({ photo: on => photo.show(on), scene, get car() { return car; }, get city() { return city; }, get model() { return model; }, shared: board, chase, get rival() { return rival; }, cars: CARS, maps: MAPS, clock: clockText, note, useMap, useCar, sound: () => sound, together: () => together, fill: fillScreen, get carId() { return carId; }, get mapId() { return mapId; }, get busy() { return mapBusy; },
   begin() { together.cancel(); wake(); reset(true); showLap(true); },
   leave() { together.cancel(); started = false; releaseAll(); reset(true); scenery(); quiet(); } });
 { // The rev counter is an arc from lower left to lower right.

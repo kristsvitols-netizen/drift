@@ -1,6 +1,7 @@
 // What changed, newest first. Add an entry with every update: the start screen shows the first one's date,
 // and lights up for players who have not seen it yet.
 export const NEWS = [
+  { id: 25, date: '30 December 2026', items: ['City: a new game type, Coffee run. Carry cups on the roof to the shops before closing time. Slides earn tips, and crashes spill the coffee'] },
   { id: 24, date: '30 December 2026', items: ['Photo mode: press Photo or the O key in the middle of a slide (on a phone Pause, then Take a photo), move the camera round the car and save the picture', 'The picture no longer gets blurrier after a pause'] },
   { id: 23, date: '30 December 2026', items: ['An announcer calls out your slides, streaks without a crash, and records. Turn it off in Settings, under Sound'] },
   { id: 22, date: '30 December 2026', items: ['The driving line is blue instead of green where you can stay on the gas. Yellow still means ease off, and red brake'] },
