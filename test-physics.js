@@ -1,5 +1,5 @@
 // Scripted drives that check the handling: node test-physics.js
-import { createCar, step, DEFAULT_TUNE, CAR } from './js/physics.js';
+import { createCar, step, DEFAULT_TUNE, CAR, useSpec } from './js/physics.js';
 const dt = 1 / 480, D = 180 / Math.PI;
 const idle = { steer: 0, gas: 0, brake: 0, hand: false };
 let failed = 0;
@@ -40,4 +40,12 @@ for (const kmh of [50, 70, 90]) for (const side of [1, -1]) {
     run(c, 25, t => { if (t > next) { next = t + rnd(); i = { steer: Math.round(rnd() * 2 - 1), gas: rnd() > .3 ? 1 : 0, brake: rnd() > .75 ? 1 : 0, hand: rnd() > .8 }; } return i; });
     if (!Object.values(c).every(v => typeof v === 'boolean' || Number.isFinite(v)) || Math.hypot(c.u, c.v) > 80 || Math.abs(c.r) > 8) bad++; }
   check('random key mashing stays stable', bad === 0, `${bad} of 60 broke`); }
+// The vans against what was measured on the real ones: seconds to 100 km/h, top speed, metres to stop from 100, and the share of g they hold in a bend.
+for (const [id, to100, top, stop, bend] of [['t2', 22.3, 127, 47.5, .65], ['tourneo', 11.9, 182, 38, .83]]) {
+  useSpec(id); const near = (a, b, by) => Math.abs(a / b - 1) < by, tune = { ...DEFAULT_TUNE };
+  const c = createCar(), l = run(c, 70, () => ({ gas: 1 }), tune), t = l.find(p => p.k > 100)?.t, z = createCar(); check(`${id} 0-100 km/h`, near(t, to100, .06), `${t?.toFixed(1)} s, real ${to100}`); check(`${id} top speed`, near(l.at(-1).k, top, .05), `${l.at(-1).k | 0} km/h, real ${top}`);
+  z.u = 100 / 3.6; z.wheel = z.back = z.u / CAR.wheelR; z.gear = 3; run(z, 8, (_, c) => ({ brake: c.u > .5 ? 1 : 0 }), tune); check(`${id} stops from 100`, near(z.z, stop, .06), `${z.z.toFixed(1)} m, real ${stop}`);
+  const q = createCar(); q.u = 20; q.wheel = q.back = 20 / CAR.wheelR; q.gear = 2; let g = 0, n = 0; run(q, 4, (t, c) => { if (t > 2) { g += Math.abs(c.ay) / 9.81; n++; } return { steer: Math.min(1, t * 2), gas: Math.max(0, Math.min(1, (20 - Math.hypot(c.u, c.v)) * 1.5 + .15)) }; }, tune); check(`${id} holds a bend`, near(g / n, bend, .08), `${(g / n).toFixed(2)} g, about ${bend} expected`);
+}
+useSpec('e46');
 process.exit(failed ? 1 : 0);
