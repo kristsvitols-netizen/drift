@@ -86,7 +86,7 @@ export function buildCity(scene, { groundMaterial, pavementMaterial }) {
     glow.box(ex - .15 - Math.abs(dx) * .2, ex + .15 + Math.abs(dx) * .2, y + 7.36, y + 7.42, ez - .15 - Math.abs(dz) * .2, ez + .15 + Math.abs(dz) * .2, LAMP, { bottom: true, top: false });
     lamps.push({ x: ex, y: y + 7.35, z: ez }); circles.push({ x, z, r: .16 });
   };
-  const tree = (x, z, s = 1, grate = true) => { trees.push([x, z, s * range(.85, 1.15), rnd() * 6.3]); circles.push({ x, z, r: .24 }); if (grate) flat.quad([x - .7, KERB + .008, z + .7], [x + .7, KERB + .008, z + .7], [x + .7, KERB + .008, z - .7], [x - .7, KERB + .008, z - .7], rgb(0x2b2119)); };
+  const tree = (x, z, s = 1, grate = true) => { trees.push([x, z, s * range(.85, 1.15), rnd() * 6.3]); circles.push({ x, z, r: .24, on: 'tree' }); if (grate) flat.quad([x - .7, KERB + .008, z + .7], [x + .7, KERB + .008, z + .7], [x + .7, KERB + .008, z - .7], [x - .7, KERB + .008, z - .7], rgb(0x2b2119)); };
   const WOOD = rgb(0x6b4327);
   const bench = (x, z, alongX, face) => {
     const B = (u0, u1, y0, y1, v0, v1, c) => { const [a, b] = [v0 * face, v1 * face].sort((p, q) => p - q); alongX ? solid.box(x + u0, x + u1, y0, y1, z + a, z + b, c) : solid.box(x + a, x + b, y0, y1, z + u0, z + u1, c); };
