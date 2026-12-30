@@ -262,9 +262,9 @@ function minimap(ctx, size) {
   return { scale, ox, oy };
 }
 
-return async function build(group) {
+return async function build(group, renderer) {
   const lamps = [], boxes = [], pause = () => new Promise(r => setTimeout(r));     // short pauses keep the page alive while it builds
-  for (const w of WAYS) { asphalt(group, w); kerbs(group, w); } await pause(); land(group); await pause(); const grass = tufts(group); await pause(); for (const w of WAYS) barriers(group, w); await pause(); const signs = []; buildings(group, lamps, boxes, signs); if (C.PINES) await pause(); const forest = C.PINES ? buildPines(group, C, signs) : (woods(group), null);
+  for (const w of WAYS) { asphalt(group, w); kerbs(group, w); } await pause(); land(group); await pause(); const grass = tufts(group); await pause(); for (const w of WAYS) barriers(group, w); await pause(); const signs = []; buildings(group, lamps, boxes, signs); if (C.PINES) await pause(); const forest = C.PINES ? buildPines(group, C, signs, renderer) : (woods(group), null);
   // Cones mark where to turn in, just off the outside of the road.
   const at = []; for (let i = 0, was = false; i < N; i++) { const now = Math.abs(C.BEND[i]) > 1 / 50; if (now && !was) for (let k = 0; k < 4; k++) at.push(beside(i * DS - 14 + k * 3.2, -Math.sign(C.BEND[i]) * (HALF + 1.9))); was = now; }
   if (BRANCH) at.splice(0, Infinity, ...at.filter(p => ![0, 3].includes(C.under(...p)))); const coneMesh = trafficCones(at.length); group.add(coneMesh);
