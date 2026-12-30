@@ -1,6 +1,7 @@
 // A red Volkswagen T2 bus with a white roof and Rocket Bean stickers. Built like the other cars: one smooth shell through cross-sections,
 // with glass, grille, louvres and panel gaps drawn on it by the paint shader. Forward is +z, left is +x, ground is y = 0.
 import * as THREE from 'three';
+import { battered } from './damage.js';
 import { merge, above } from './car.js';
 import { sticker, logoLine } from './brand.js';
 
@@ -86,7 +87,6 @@ const DETAIL = `
     cut(y - .375, .0026, step(.42, inArch) * step(st, 1.8) * step(-2., st) * .7); }
   ink = max(ink, .55 * smoothstep(.022, .0, abs(y - 1.03)) * (1. - aa(ax - .42) * step(1.3, zz)));   // shade under the belt crease
 `;
-// TODO: wrap the three materials in battered(...) from './damage.js'.
 function shellMaterial(color, part) {
   const m = part === 'glass' ? new THREE.MeshPhysicalMaterial({ color: 0x020304, roughness: .03, envMapIntensity: 1.5, clearcoat: 1, clearcoatRoughness: .02, transparent: true, depthWrite: false })
     : part === 'lining' ? new THREE.MeshPhysicalMaterial({ color: 0xd8d0c0, roughness: .95, emissive: 0x2a2520, side: THREE.BackSide }) : new THREE.MeshPhysicalMaterial({ color, envMapIntensity: 1.8, metalness: .12, roughness: .36, clearcoat: 1, clearcoatRoughness: .04 });
@@ -118,7 +118,7 @@ function shellMaterial(color, part) {
       material.clearcoat *= (1. - .96 * trimM) * (1. - gap) * (1. - louvre);
       #endif`);
   };
-  return m;
+  return battered(m);
 }
 
 export function buildT2() {
@@ -185,5 +185,5 @@ export function buildT2() {
     wheels.push({ pivot, spin });
   }
   merge(body, hull, lining, glass, helmPlace, ...body.children.filter(m => m.renderOrder > 2)); merge(helm); wheels.forEach(w => { merge(w.spin); merge(w.pivot, w.spin); });
-  return { car, body, wheels, glow, pipes, helm, eye: [.38, 1.50, 1.09] };
+  return { car, body, wheels, glow, pipes, helm, eye: [.35, 1.50, 1.17] };
 }

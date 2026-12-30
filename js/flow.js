@@ -20,10 +20,10 @@ export function createFlow(game) {
   const key = (id, car = game.carId) => car === 'e46' ? id : `${id}-${car}`;
   const bestLap = id => { const b = store('drift-best-' + key(id)); return b?.time > 20 ? b.time : null; }, bestRun = id => { const v = store('drift-run-' + key(id)); return Number.isFinite(v) && v > 0 ? v : null; };
   const F = {
-    clock: game.clock, laps: id => INFO[id]?.ideal < 85 ? 3 : 2,
+    clock: game.clock, laps: () => 5,
     // Bronze, silver and gold: lap times to beat, and points to reach. The front-wheel-drive van is slower and slides less.
-    targets: id => [1.42, 1.22, 1.09].map(k => Math.ceil(INFO[id].ideal * k * (game.carId === 'e46' ? 1 : 1.07) * 2) / 2),
-    prizes: id => { const slick = id === 'forest' || id === 'lake'; return game.carId === 'e46' ? slick ? [8000, 25000, 60000] : [5000, 15000, 35000] : slick ? [2500, 7000, 15000] : [1500, 4000, 9000]; },
+    targets: id => [1.42, 1.22, 1.09].map(k => Math.ceil(INFO[id].ideal * k * ({ tourneo: 1.07, t2: 1.06 }[game.carId] ?? 1) * 2) / 2),
+    prizes: id => { const slick = id === 'forest' || id === 'lake'; return game.carId !== 'tourneo' ? slick ? [8000, 25000, 60000] : [5000, 15000, 35000] : slick ? [2500, 7000, 15000] : [1500, 4000, 9000]; },
   };
   const medalFor = (id, m, v) => v === null ? 0 : m === 'laps' ? F.targets(id).filter(t => v <= t).length : F.prizes(id).filter(p => v >= p).length;
 
@@ -74,8 +74,8 @@ export function createFlow(game) {
   }
   const goal = (id, m, got) => got === 3 ? 'Gold. There is nothing higher.' : `${got ? `${MEDALS[got][0].toUpperCase()}${MEDALS[got].slice(1)}. ` : ''}Next: ${MEDALS[got + 1]} at ${m === 'laps' ? game.clock(F.targets(id)[got]) : num(F.prizes(id)[got])}.`;
   function endLaps() {
-    const id = game.mapId, best = Math.min(...round.laps), got = medalFor(id, 'laps', best), record = round.was === null || best < round.was;
-    game.sound()?.lap(true); finish(record ? 'New best lap' : 'Run finished', game.clock(best), got, goal(id, 'laps', got), [...round.laps.map((t, i) => [`Lap ${i + 1}`, game.clock(t), t === best]), ...(record && round.was === null ? [] : [['Your best before', game.clock(round.was)]])]);
+    bank(); const id = game.mapId, best = Math.min(...round.laps), got = medalFor(id, 'laps', best), record = round.was === null || best < round.was;
+    game.sound()?.lap(true); finish(record ? 'New best lap' : 'Run finished', game.clock(best), got, goal(id, 'laps', got), [...round.laps.map((t, i) => [`Lap ${i + 1}`, game.clock(t), t === best]), ...(record && round.was === null ? [] : [['Your best before', game.clock(round.was)]]), ['Drift points', num(total)]]);
   }
   function endDrift() {
     bank(); const id = game.mapId, got = medalFor(id, 'drift', total), record = total > 0 && (round.was === null || total > round.was); if (record) store('drift-run-' + key(id), Math.round(total));
@@ -89,7 +89,7 @@ export function createFlow(game) {
     if (round.laps.length >= n) endLaps(); else { const got = medalFor(game.mapId, 'laps', time); game.note(`${game.clock(time)}${got ? `, ${MEDALS[got]}` : ''}. ${round.laps.length + 1 === n ? 'Last lap' : `Lap ${round.laps.length + 1} of ${n}`}`, 3500); } tell(); return true;
   }
   function tell() {
-    if (!round) return; if (round.mode === 'laps') { $('race').hidden = false; put('race', `Lap ${Math.min(F.laps(game.mapId), round.laps.length + 1)} of ${F.laps(game.mapId)}`); }
+    if (!round) return; if ($('run').hidden) put('lap-drift', `${num(total)} drift points`); if (round.mode === 'laps') { $('race').hidden = false; put('race', `Lap ${Math.min(F.laps(game.mapId), round.laps.length + 1)} of ${F.laps(game.mapId)}`); }
     if (round.mode === 'drift') { put('run-main', num(total)); const s = Math.max(0, Math.ceil(round.left)); put('run-side', `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} left`); } else if (!$('run').hidden) { put('run-main', num(total)); put('run-side', 'Drift points'); }
   }
 
@@ -116,7 +116,7 @@ export function createFlow(game) {
     if (round.hold > -1 && round.mode !== 'free') {
       const n = Math.ceil(round.hold); if (n !== round.told) { round.told = n; if (n >= 0) { $('count').hidden = false; $('count').textContent = n > 0 ? n : 'Go!'; game.sound()?.lap(n === 0); } } round.hold -= dt; document.body.classList.toggle('hold', waiting()); if (round.hold <= -1) $('count').hidden = true;
     }
-    if (round.hold > 0) return; if (!T.racing) slide(dt, now);
+    if (round.hold > 0 || T.held) return; slide(dt, now);
     if (round.mode === 'drift') { round.left -= dt; if (round.left <= 0 && (points === 0 || round.left < -8)) return endDrift(); if (round.left <= 0) put('run-side', 'Last slide'); else tell(); } else tell();
   }
 
@@ -134,7 +134,7 @@ export function createFlow(game) {
     // The map is ready; Drive may have been pressed while it was loading.
     ready() { cards(); if (wantGo) begin(); },
     // A race between two players: it starts for both, whatever screen they are on, and ends with a result.
-    race() { mode = 'free'; round = { mode: 'race', hold: -9, over: false, laps: [], top: 0 }; clearSlide(); $('run').hidden = true; $('lap').hidden = false; show('drive'); },
-    raced(place, time, facts) { finish(place === 1 ? 'You win!' : `You finished ${['1st', '2nd', '3rd', '4th'][place - 1]}`, game.clock(time), 0, '', facts); $('again').textContent = 'Race again'; $('next').hidden = true; },
+    race() { mode = 'free'; round = { mode: 'race', hold: -9, over: false, laps: [], top: 0 }; clearSlide(); total = 0; $('run').hidden = true; $('lap').hidden = false; show('drive'); },
+    raced(place, time, facts) { bank(); facts = [...facts, ['Your drift points', num(total)]]; finish(place === 1 ? 'You win!' : `You finished ${['1st', '2nd', '3rd', '4th'][place - 1]}`, game.clock(time), 0, '', facts); $('again').textContent = 'Race again'; $('next').hidden = true; },
   };
 }

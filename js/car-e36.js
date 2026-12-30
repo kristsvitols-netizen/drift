@@ -1,6 +1,7 @@
 // A red BMW E36 Touring with Rocket Bean stickers. Built like the other cars: one smooth shell through cross-sections, with glass,
 // lamps, grille and panel gaps drawn on it by the paint shader. Forward is +z, left is +x, ground is y = 0.
 import * as THREE from 'three';
+import { battered } from './damage.js';
 import { merge, above } from './car.js';
 import { sticker, logoLine, logoStack } from './brand.js';
 
@@ -92,7 +93,6 @@ const DETAIL = `
     vec2 k = abs(vec2(ax - .112, y - .640)) - vec2(.080, .022); float q = length(max(k, 0.)) - .022; chromeM = max(aa(q) * (1. - aa(q + .012)), 0.); mesh = aa(q + .012); bars = mesh * step(.55, fract(ax * 62.)); trimM = max(trimM, mesh);
     float l = smax(smax(ax - .50, y - .385, .04), .215 - y, .04), f = smax(smax(abs(ax - .655) - .095, y - .385, .04), .235 - y, .04); trimM = max(trimM, max(aa(l), aa(f))); mesh2 = max(aa(l), aa(f)); fogD = length(vec2(ax - .655, (y - .31) * 1.0)); fog = aa(fogD - .048); cut(min(l, f), .003, 1.); }
 `;
-// TODO: wrap the three materials in battered(...) from './damage.js'.
 function shellMaterial(color, glow, part) {
   const m = part === 'glass' ? new THREE.MeshPhysicalMaterial({ color: 0x020304, roughness: .03, envMapIntensity: 1.5, clearcoat: 1, clearcoatRoughness: .02, transparent: true, depthWrite: false })
     : part === 'lining' ? new THREE.MeshPhysicalMaterial({ color: 0x3a3c42, roughness: .95, side: THREE.BackSide }) : new THREE.MeshPhysicalMaterial({ color, envMapIntensity: 2.0, metalness: .25, roughness: .33, clearcoat: 1, clearcoatRoughness: .03 });
@@ -132,11 +132,11 @@ function shellMaterial(color, glow, part) {
       material.clearcoat *= (1. - .96 * trimM) * (1. - gap);
       #endif`);
   };
-  return m;
+  return battered(m);
 }
 
 export function buildE36() {
-  const car = new THREE.Group(), body = new THREE.Group(), glow = { value: 0 }, COLOR = 0xa30a0c; car.add(body); car.userData.lamps = [.5, .64, 2.0];
+  const car = new THREE.Group(), body = new THREE.Group(), glow = { value: 0 }, COLOR = 0x0b6a3a; car.add(body); car.userData.lamps = [.5, .64, 2.0];
   const std = o => new THREE.MeshStandardMaterial(o), paint = new THREE.MeshPhysicalMaterial({ color: COLOR, envMapIntensity: 2.0, metalness: .25, roughness: .33, clearcoat: 1, clearcoatRoughness: .03 });
   const trim = std({ color: 0x0d0e10, roughness: .6 }), well = std({ color: 0x050506, roughness: 1, side: THREE.DoubleSide }), chrome = std({ color: 0xdfe2e6, metalness: 1, roughness: .12, side: THREE.DoubleSide }), steel = std({ color: 0x8b8f96, metalness: 1, roughness: .32, side: THREE.DoubleSide });
   const add = (geo, mat, x = 0, y = 0, z = 0, parent = body) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; parent.add(m); return m; }, box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
