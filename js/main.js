@@ -19,7 +19,9 @@ import { createFlames } from './flames.js';
 import { createSound } from './sound.js';
 import { createFlow } from './flow.js';
 import { createShared } from './shared.js';
+import { createPhoto } from './photo.js';
 import { buildRoastery, HOME } from './roastery.js';
+import { coffeeStand } from './coffee.js';
 import { createDamage, createChips, LEAST } from './damage.js';
 import { createCar, step, CAR, DEFAULT_TUNE, useSpec } from './physics.js';
 
@@ -53,7 +55,7 @@ voiceOf();
 const circuit = async (group, id) => { const [{ circuitBuilder }, plan] = await Promise.all([import('./circuit.js'), import(`./${id}-plan.js`)]); return circuitBuilder(plan.default)(group); };
 const winter = async (group, id) => { const [{ winterBuilder }, plan] = await Promise.all([import('./forest.js'), import(`./${id}-plan.js`)]); return winterBuilder(plan)(group, renderer); };
 const MAPS = {
-  city: { name: 'City', build: async group => (group.add((await import('./city-spots.js')).paintSpots(groundAt)), { ...buildCity(group, { groundMaterial: createGroundMaterial(), pavementMaterial: createPavementMaterial() }), spawn: SPAWN, gridWidth: -7 }) },
+  city: { name: 'City', build: async group => { group.add((await import('./city-spots.js')).paintSpots(groundAt)); const made = buildCity(group, { groundMaterial: createGroundMaterial(), pavementMaterial: createPavementMaterial() }); coffeeStand(group, made.boxes); return { ...made, spawn: SPAWN, gridWidth: -7 }; } },
   forest: { name: 'Winter forest', build: group => winter(group, 'forest') },
   lake: { name: 'Frozen lake', build: group => winter(group, 'lake') },
   circuit: { name: 'Race track', build: group => circuit(group, 'circuit') },
@@ -128,8 +130,9 @@ function useCar(id) {
   if (city) { takeLaps(); showAids(); reset(true); showLap(true); lift.y = city.groundY(car.x, car.z); scenery(); } if (!started) sound?.blip();
   if (started) note(CARS[id].name); try { localStorage.setItem('drift-car', id); } catch { /* storage is optional */ }
 }
+let photo = null;
 // On an upright phone the page is turned a quarter by the style sheet, so the size comes from the page and not from the window.
-function resize() { const w = document.body.offsetWidth, h = document.body.offsetHeight; if (w && h) graphics.resize(w, h); }
+function resize() { const w = document.body.offsetWidth, h = document.body.offsetHeight; if (w && h) graphics.resize(w, h); photo?.redraw(); }
 addEventListener('resize', resize); resize();
 
 // ---------- Input ----------
@@ -146,12 +149,14 @@ addEventListener('keydown', e => {
   if (side && e.target.closest?.('.side') && (e.target.matches('input') && e.code.startsWith('Arrow') || ['Tab', 'Enter', 'Space'].includes(e.code))) return;
   if (button && ['Enter', 'Space', 'Tab'].includes(e.code)) return;
   if (at === 'menu' && !side && e.code.startsWith('Arrow') && !e.repeat) { e.preventDefault(); const d = e.code === 'ArrowRight' || e.code === 'ArrowDown' ? 1 : -1, turn = (l, now) => l[(l.indexOf(now) + d + l.length) % l.length]; if (/Left|Right/.test(e.code)) useMap(turn(Object.keys(MAPS), mapId)); else flow.setMode(turn(flow.modes, flow.mode)); return; }
+  if (at === 'photo') { if (e.code === 'KeyO') { if (!e.repeat) flow.photo(); } else photo.key(e); return; }
   if (e.code in KEYS) { if (at !== 'drive') return; e.preventDefault(); down[KEYS[e.code]].add(e.code); return; }
   if (e.repeat) return;
   if (e.code === 'KeyR') { if (at === 'drive') reset(); else if (at === 'result') $('again').click(); }
   else if (e.code === 'KeyN' || e.code === 'KeyV') { if (at === 'drive' || at === 'menu') change(e.code === 'KeyN'); }
   else if (e.code === 'KeyT') flow.side(side === 'tune' ? null : 'tune');
   else if (e.code === 'KeyP') flow.side(side === 'duo' ? null : 'duo');
+  else if (e.code === 'KeyO') flow.photo();
   else if (e.code === 'KeyF') { if (at === 'drive') swapView(); }
   else if (e.code === 'KeyH') { if (at === 'drive') repair(); }
   else if (e.code === 'KeyM') mute();
@@ -167,7 +172,7 @@ addEventListener('keyup', e => { if (e.code in KEYS) down[KEYS[e.code]].delete(e
 for (const ev of ['pointerdown', 'pointerup', 'keydown']) addEventListener(ev, () => { if (!started && !paused) sound?.start(); sound?.wake(); }, true);
 document.addEventListener('click', e => { const b = e.target.closest?.('button'); if (b && b.closest('.screen, .side, dialog, #top')) sound?.tap(!!b.closest('.pick')); }, true);
 addEventListener('blur', releaseAll);
-const quiet = () => { sound?.home(!started); if (paused || flow.screen === 'pause' && !shared()) sound?.suspend(); else sound?.resume(); };
+const quiet = () => { sound?.home(!started); if (paused || flow.screen === 'photo' || flow.screen === 'pause' && !shared()) sound?.suspend(); else sound?.resume(); };
 const shared = () => together.state === 'on';       // with another player on the line the world doesn't stop for a menu
 document.addEventListener('visibilitychange', () => { paused = document.hidden; releaseAll(); if (paused && flow.screen === 'drive' && !shared()) flow.pause(); quiet(); });
 // Phones that allow it get the whole screen, locked sideways. iPhones don't, and use the turned page instead.
@@ -225,6 +230,11 @@ function setAid(k) { aids[k] = !aids[k]; showAids(); note(`${AIDS[k]} ${aids[k] 
 for (const k in aids) $('aid-' + k).addEventListener('click', e => { setAid(k); e.currentTarget.blur(); });
 function mute() { const m = sound?.toggleMute(); $('mute').textContent = m ? 'Sound off' : 'Sound on'; $('mute').setAttribute('aria-pressed', String(!m)); note(m ? 'Sound off' : 'Sound on'); }
 $('mute').addEventListener('click', e => { mute(); e.currentTarget.blur(); });
+// The announcer can be turned off by itself; the words on the screen stay.
+let voice = true; try { voice = localStorage.getItem('drift-voice') !== 'off'; } catch { /* storage is optional */ }
+function setVoice(on) { voice = on; if (sound) { sound.voice = on; if (!on) sound.quiet(); } $('voice').setAttribute('aria-pressed', String(on)); $('voice').lastElementChild.textContent = on ? 'On' : 'Off'; }
+setVoice(voice);
+$('voice').addEventListener('click', e => { setVoice(!voice); if (voice) sound?.say('nice'); note(`Announcer ${voice ? 'on' : 'off'}`); try { localStorage.setItem('drift-voice', voice ? 'on' : 'off'); } catch { /* storage is optional */ } e.currentTarget.blur(); });
 let volume = 0.8; try { const v = parseFloat(localStorage.getItem('drift-volume')); if (v >= 0 && v <= 1) volume = v; } catch { /* storage is optional */ }
 const setVolume = v => { volume = v; sound?.setVolume(v); $('o-volume').textContent = Math.round(v * 100) + '%'; };
 $('volume').value = volume; setVolume(volume);
@@ -240,7 +250,7 @@ const air = { y: 0, vy: 0, up: 0, ground: 0 };
 function reset(fresh = false) {
   const old = car, T = city.track, here = T && !fresh && started ? (T.follow ? T.follow(car.x, car.z, laps?.at).s : T.locate(car.x, car.z).s) : null;
   if (here !== null) { const way = T.branchAt?.(car.x, car.z), [x, z] = way ? [way.x, way.z] : T.pathAt(here), [tx, tz] = T.dirAt(here); car = createCar(x, z, way ? way.h : Math.atan2(tx, tz)); car.u = 8; car.wheel = car.back = 8 / CAR.wheelR; car.gear = 1; }
-  else { const p = gridPlace(city, together.slot); car = createCar(p.x, p.z, p.h); laps?.stop(); lapFirst = true; if (!city.derby || fresh || !started) { damage.repair(); chips.clear(); } }
+  else { const p = !fresh && started && flow.rescue(car) || gridPlace(city, together.slot); car = createCar(p.x, p.z, p.h); laps?.stop(); lapFirst = true; if (!city.derby || fresh || !started) { damage.repair(); chips.clear(); } }
   if (city.derby) { if (fresh || !started) city.derby.reset(carId); else Object.assign(car, createCar(old.x, old.z, Math.atan2(-old.x, -old.z))); }
   line?.restart(); camYaw = car.h; lean = { roll: 0, pitch: 0 }; Object.assign(air, { y: city.snow || city.hills ? level(car.x, car.z).y : 0, vy: 0, up: 0 }); air.ground = air.y; if (here !== null) return;
   for (const c of cones) Object.assign(c, { x: c.home[0], z: c.home[1], y: 0, vx: 0, vz: 0, vy: 0, tilt: 0, yaw: 0, hit: false });
@@ -488,7 +498,7 @@ function drawMap() {
   if (!mapImage) { mapImage = document.createElement('canvas'); mapImage.width = mapImage.height = size * 2; mapInfo = city.minimap(mapImage.getContext('2d'), size * 2); }
   map.clearRect(0, 0, size * 2, size * 2); map.drawImage(mapImage, 0, 0);
   if (city.derby) { map.fillStyle = '#e0b072'; for (const [x, z] of city.derby.boxDots()) map.fillRect(mapInfo.ox + x * mapInfo.scale - 2, mapInfo.oy + z * mapInfo.scale - 2, 4, 4); }
-  for (const [x, z, color] of city.derby ? [...together.dots(), ...city.derby.dots()] : together.dots()) { map.fillStyle = color; map.strokeStyle = '#1c1424'; map.lineWidth = 3; map.beginPath(); map.arc(mapInfo.ox + x * mapInfo.scale, mapInfo.oy + z * mapInfo.scale, 9, 0, 7); map.stroke(); map.fill(); }
+  for (const [x, z, color] of [...together.dots(), ...(city.derby?.dots() ?? []), ...flow.coffee.dots()]) { map.fillStyle = color; map.strokeStyle = '#1c1424'; map.lineWidth = 3; map.beginPath(); map.arc(mapInfo.ox + x * mapInfo.scale, mapInfo.oy + z * mapInfo.scale, 9, 0, 7); map.stroke(); map.fill(); }
   map.save(); map.translate(mapInfo.ox + car.x * mapInfo.scale, mapInfo.oy + car.z * mapInfo.scale); map.rotate(Math.PI - car.h);
   map.fillStyle = '#ff5a3c'; map.strokeStyle = '#fff6ee'; map.lineWidth = 3; map.beginPath(); map.moveTo(0, -13); map.lineTo(9, 11); map.lineTo(0, 6); map.lineTo(-9, 11); map.closePath(); map.stroke(); map.fill(); map.restore();
 }
@@ -555,8 +565,9 @@ function draw(dt, input) {
   if (started && city.track?.streetAt) { const s = city.track.streetAt(laps.at); if (s !== street) { street = s; note(s, 2200); } } else street = '';
   together.update(dt, (...a) => smoke.puff(a[0], a[1], a[2], a[3], a[4], a[5]));
   reflections.update();
-  graphics.render(dt, { car, carObject: model.car, box: CARS[carId].box, lights: 1, onMirror: city.onMirror, mirrored: !city.mirrorNear || city.mirrorNear(camera.position.x, camera.position.z) }); skids.flushed();
+  graphics.render(dt, stage()); skids.flushed();
 }
+const stage = () => ({ car, carObject: model.car, box: CARS[carId].box, lights: 1, onMirror: city.onMirror, mirrored: !city.mirrorNear || city.mirrorNear(camera.position.x, camera.position.z) });
 // Before a race starts the car stays on the line, but you can hold the clutch and rev.
 const inputNow = () => {
   if (flow.over) return { ...ZERO, brake: car.u > 2 ? .7 : 0, hand: car.u <= 2 }; if (!started) return ZERO; const P = pad.read, wait = together.held || flow.held, steer = Math.max(-1, Math.min(1, on('left') - on('right') + thumb + P.steer));
@@ -571,13 +582,15 @@ function readPad() {
   const x = g.axes[0] ?? 0, far = Math.max(0, (Math.abs(x) - .1) / .9); Object.assign(R, { steer: -Math.sign(x) * far ** 1.4, gas: b(7), brake: b(6), hand: held(0) || held(5), clutch: held(2) || held(4) }); if (at !== 'drive') Object.assign(R, { steer: 0, gas: 0, brake: 0, hand: false, clutch: false });
   if (!first && !(now.some(Boolean) && pad.hush)) {
     const turn = (l, v, d) => l[(l.indexOf(v) + d + l.length) % l.length];
-    if (hit(9)) at === 'menu' ? $('go').click() : at === 'result' ? $('again').click() : flow.pause();
+    if (at === 'photo') { if (hit(0)) photo.save(); else if (hit(1) || hit(8) || hit(9)) flow.pause(); }
+    else if (hit(9)) at === 'menu' ? $('go').click() : at === 'result' ? $('again').click() : flow.pause();
     else if (flow.openSide) { if (hit(1)) { flow.side(null); flow.refocus(); } }
-    else if (at === 'drive') { if (hit(3)) reset(); }
+    else if (at === 'drive') { if (hit(3)) reset(); else if (hit(8)) flow.photo(); }
     else if (hit(0)) { pad.hush = true; $({ menu: 'go', pause: 'resume', result: 'again' }[at]).click(); }
     else if (hit(1) && at !== 'menu') at === 'pause' ? flow.pause() : flow.menu();
     else if (at === 'menu') { if (hit(14) || hit(15)) useMap(turn(Object.keys(MAPS), mapId, hit(15) ? 1 : -1)).then(flow.cards); else if (hit(12) || hit(13)) flow.setMode(turn(flow.modes, flow.mode, hit(13) ? 1 : -1)); else if (hit(3)) { useCar(turn(Object.keys(CARS), carId, 1)); flow.cards(); } }
   }
+  if (at === 'photo') photo.stick((g.axes[2] ?? 0) + x, (g.axes[3] ?? 0) + (g.axes[1] ?? 0), b(7) - b(6));
   if (!now.some(Boolean)) pad.hush = false; if (pad.hush) R.hand = false; pad.was = now;
 }
 // On a slow computer the picture gets smaller first. If that isn't enough, the costliest steps go off one by one.
@@ -593,7 +606,7 @@ function frame(now) {
   easeLoad(now - last); readPad();
   const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
   const still = flow.screen === 'pause' && !shared();
-  if (!paused && city && !mapBusy) { if (still) { if (++idle % 6 === 0) draw(0, ZERO); } else if (!started) drawHome(dt); else { const input = inputNow(); clock += dt; if (started) advance(dt, input); effects(dt, input); draw(dt, input); } }
+  if (!paused && city && !mapBusy) { if (flow.screen === 'photo') photo.frame(); else if (still) { if (++idle % 6 === 0) draw(0, ZERO); } else if (!started) drawHome(dt); else { const input = inputNow(); clock += dt; if (started) advance(dt, input); effects(dt, input); draw(dt, input); } }
   requestAnimationFrame(frame);
 }
 const together = createTogether({
@@ -607,7 +620,12 @@ const together = createTogether({
 });
 function wake() { const was = started; started = true; if (!was) scenery(); sound?.start(); quiet(); }
 const board = createShared({ cars: CARS, maps: MAPS, changed: () => flow.records() });
-const flow = createFlow({ shared: board, chase, get rival() { return rival; }, cars: CARS, maps: MAPS, clock: clockText, note, useMap, useCar, sound: () => sound, together: () => together, fill: fillScreen, get carId() { return carId; }, get mapId() { return mapId; }, get busy() { return mapBusy; },
+photo = createPhoto({ camera, graphics, note, name: () => mapId, room: clearBack, floor: (x, z) => city.groundY(x, z), pause: () => flow.pause(), get bounds() { return city.bounds; }, get blurs() { return graphics.words[10].on; },
+  get car() { const s = Math.sin(car.h), c = Math.cos(car.h); return { x: car.x, y: lift.y, z: car.z, h: car.h, vx: s * car.u + c * car.v, vz: c * car.u - s * car.v }; },
+  options: pan => ({ ...stage(), pan }),
+  // The racing line and the ghosts are for driving; they stay out of the picture.
+  clean(on) { if (line) line.group.visible = !on && aids.line; if (on && laps) { laps.ghost.visible = false; if (laps.rival) laps.rival.body.ghost.visible = false; } } });
+const flow = createFlow({ photo: on => photo.show(on), scene, get car() { return car; }, get city() { return city; }, get model() { return model; }, shared: board, chase, get rival() { return rival; }, cars: CARS, maps: MAPS, clock: clockText, note, useMap, useCar, sound: () => sound, together: () => together, fill: fillScreen, get carId() { return carId; }, get mapId() { return mapId; }, get busy() { return mapBusy; },
   begin() { together.cancel(); wake(); reset(true); showLap(true); },
   leave() { together.cancel(); started = false; releaseAll(); reset(true); pickTime(); scenery(); quiet(); } });
 { // The rev counter is an arc from lower left to lower right.
@@ -617,7 +635,7 @@ const flow = createFlow({ shared: board, chase, get rival() { return rival; }, c
 new MutationObserver(() => { quiet(); if (flow.screen !== 'drive') releaseAll(); }).observe(document.body, { attributes: true, attributeFilter: ['data-screen'] });
 let first = 'city'; try { const saved = localStorage.getItem('drift-map'); if (Object.hasOwn(MAPS, saved)) first = saved; } catch { /* storage is optional */ }
 await useMap(first); if (!city) await useMap('city'); document.body.classList.add('ready'); board.connect();
-window.drift = { daytime, setTime(t) { if (TIMES.includes(t)) { setTime(t, 0); scenery(); } }, pad: readPad, home: drawHome, inputNow, get car() { return car; }, tune, scene, camera, renderer, graphics, get city() { return city; }, get laps() { return laps; }, get line() { return line; }, air, useMap, reset, sound, get flames() { return flames; }, get model() { return model; }, get damage() { return damage; }, swapView, repair, start, useCar, flow, get carId() { return carId; }, together, board, chase,
+window.drift = { photo, daytime, setTime(t) { if (TIMES.includes(t)) { setTime(t, 0); scenery(); } }, pad: readPad, home: drawHome, inputNow, get car() { return car; }, tune, scene, camera, renderer, graphics, get city() { return city; }, get laps() { return laps; }, get line() { return line; }, air, useMap, reset, sound, get flames() { return flames; }, get model() { return model; }, get damage() { return damage; }, swapView, repair, start, useCar, flow, get carId() { return carId; }, together, board, chase,
   frame(dt, input) { const i = { ...ZERO, ...input }; clock += dt; advance(dt, i); effects(dt, i); },
   // Runs the game without waiting for real time; used by the tests.
   sim(secs, input, show = 1) { start(); const i = { ...ZERO, ...input }; for (let t = 0; t < secs; t += 1 / 60) { clock += 1 / 60; advance(1 / 60, i); effects(1 / 60, i); } for (let k = 0; k < show; k++) draw(1 / 60, i); } };

@@ -1,4 +1,4 @@
-Recordings used in the game. All are CC0 1.0 (public domain): free to use, change and share, no credit needed.
+Sounds used in the game. The recordings are all CC0 1.0 (public domain): free to use, change and share, no credit needed.
 https://creativecommons.org/publicdomain/zero/1.0/
 
 engine.wav
@@ -12,4 +12,8 @@ hits.wav (crashes, bumps, landings, scraping along a barrier)
   Crash Collision by qubodup: https://opengameart.org/content/crash-collision
   Mechanical Explosion by spring-spring: https://opengameart.org/content/mechanical-explosion
 
-They were cut into loops and mixed by tools/make-sounds.py, which also adds the ring of the metal and the scraping by calculation. All other sounds are made in the browser by js/sound-synth.js.
+voices.wav (the announcer)
+  Not a recording: made by tools/make-voices.py with the speech model Kokoro-82M by hexgrad, Apache License 2.0:
+  https://huggingface.co/hexgrad/Kokoro-82M
+
+The engine and the hits were cut into loops and mixed by tools/make-sounds.py, which also adds the ring of the metal and the scraping by calculation. All other sounds are made in the browser by js/sound-synth.js.
