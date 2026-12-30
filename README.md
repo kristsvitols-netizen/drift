@@ -3,6 +3,6 @@
 A 3D drift game for the browser. No build step.
 
 Run it from a local web server in this folder, for example `python3 -m http.server 8000`, and open http://localhost:8000.
-Playing together from two devices works only in the version hosted on claude.ai.
+Playing together from two devices, and records shared between players, work only in the version hosted on claude.ai. That page has to declare the `room`, `user` (scope `profile`) and `db` capabilities; `js/shared.js` keeps records at `records/<player>`, which each player writes for themselves.
 
 Keys: WASD or arrows drive, Space handbrake, Shift or E clutch, V change car, F driver's view, H repair the car, N change map, R reset, T settings.

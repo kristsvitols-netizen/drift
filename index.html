@@ -31,8 +31,10 @@ kbd{font:600 14px/1 Saira,system-ui,sans-serif;padding:3px 7px;border-radius:4px
 #maps small{font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;display:flex;align-items:center;gap:6px;min-height:18px}
 .medal{display:inline-block;width:14px;height:14px;border-radius:50%;flex:none;box-shadow:inset 0 0 0 3px #0003}.medal[data-m="3"]{background:#ffcf3f}.medal[data-m="2"]{background:#d5dde6}.medal[data-m="1"]{background:#d98a4e}
 #about{color:var(--soft);min-height:44px;font-size:15px}#brief{color:var(--soft);font-size:15px}
-#loading{font-weight:600;min-height:22px}body.ready:not(.busy) #loading{display:none}body:not(.ready) :is(#cars,#maps,#modes,#about,#menu .row,#brief,#news-btn){visibility:hidden}
+#loading{font-weight:600;min-height:22px}body.ready:not(.busy) #loading{display:none}body:not(.ready) :is(#cars,#maps,#modes,#about,#menu .row,#record-top,#brief,#news-btn){visibility:hidden}
 #veil{position:fixed;inset:0;background:var(--deep);opacity:0;pointer-events:none;transition:opacity .22s}.busy #veil{opacity:1}
+
+.ranks{list-style:none;margin:0;padding:0}.ranks li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 12px;padding:8px 0;border-bottom:1px solid #fff6ee26}.ranks span{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ranks b{font-variant-numeric:tabular-nums}.ranks small{grid-column:1/3;color:var(--soft);font-size:14px}.ranks button{grid-column:1/3;margin-top:6px}.ranks .me span{color:#ffc9a8}#record-top{font-size:15px;font-weight:600;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 /* Result */
 #result .panel{gap:16px}#award{display:flex;align-items:center;gap:16px}#res-text{font-size:18px;font-weight:600}#award .medal{width:56px;height:56px;box-shadow:inset 0 0 0 7px #0002,0 4px 16px #0006}
@@ -72,9 +74,9 @@ kbd{font:600 14px/1 Saira,system-ui,sans-serif;padding:3px 7px;border-radius:4px
 
 /* Low windows, and phones held sideways: the maps on the left, the rest on the right */
 #front,#done{display:none}
-@media(max-height:600px),(pointer:coarse){#menu{background:#1c142499;padding-block:calc(12px + var(--t)) calc(12px + var(--b))}#menu .panel{width:100%;max-width:980px;margin:auto;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:8px 16px;align-content:center}#menu h1{font-size:28px;grid-column:1}#menu #loading{grid-column:2;grid-row:1;align-self:center}#maps{grid-column:1;grid-row:2/6}#cars{grid-column:2;grid-row:2}#modes{grid-column:2;grid-row:3}#aim{grid-column:2;grid-row:4;gap:6px}#about{min-height:36px;font-size:14px;line-height:1.3}#news-btn{grid-column:2;grid-row:1;align-self:center;justify-self:end;min-height:44px;font-size:14px}#modes button{font-size:14px}#menu .row{grid-column:2;grid-row:5}#menu .row .fire{flex:1 1 100%}#menu .row button:not(.fire){flex:1;padding:0 6px}#brief{display:none}
-#menu:not(.choose){background:linear-gradient(#1c1424a0,#1c142400 30%,#1c142400 52%,#1c1424d0)}#menu:not(.choose) .panel{min-height:100%;max-width:none;margin:0;grid-template-columns:auto 1fr auto;grid-template-rows:auto 1fr auto auto;align-content:stretch;gap:8px}#menu:not(.choose) :is(#cars,#maps,#modes,#aim){display:none}
-#menu:not(.choose) h1{grid-area:1/1/2/3}#menu:not(.choose) :is(#news-btn,#loading){grid-area:1/3}#front{display:contents}#turn{grid-area:3/1;display:flex;align-items:center;background:#2a1f33d9;border-radius:6px}#turn b{min-width:132px;text-align:center}#turn button{font-size:26px;padding:0 18px;min-height:54px;background:none}#choose{grid-area:3/2;font-size:15px;min-height:54px}#menu:not(.choose) .row{display:contents}#menu:not(.choose) #go{grid-area:3/3;min-width:190px}#menu:not(.choose) .row button:not(.fire){grid-row:4;background:#2a1f33a0}
+@media(max-height:600px),(pointer:coarse){#menu{background:#1c142499;padding-block:calc(12px + var(--t)) calc(12px + var(--b))}#menu .panel{width:100%;max-width:980px;margin:auto;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:8px 16px;align-content:center}#menu h1{font-size:28px;grid-column:1}#menu #loading{grid-column:2;grid-row:1;align-self:center}#maps{grid-column:1;grid-row:2/6}#cars{grid-column:2;grid-row:2}#modes{grid-column:2;grid-row:3}#aim{grid-column:2;grid-row:4;gap:6px}#about{min-height:36px;font-size:14px;line-height:1.3}#news-btn{grid-column:2;grid-row:1;align-self:center;justify-self:end;min-height:44px;font-size:14px}#modes button{font-size:14px}#menu .row{grid-column:2;grid-row:5}#menu .row .fire{flex:1 1 100%}#menu .row button:not(.fire){flex:1;padding:0 6px}#brief,#record-top{display:none}
+#menu:not(.choose){background:linear-gradient(#1c1424a0,#1c142400 30%,#1c142400 52%,#1c1424d0)}#menu:not(.choose) .panel{min-height:100%;max-width:none;margin:0;grid-template-columns:auto 1fr auto auto;grid-template-rows:auto 1fr auto auto;align-content:stretch;gap:8px}#menu:not(.choose) :is(#cars,#maps,#modes,#aim){display:none}
+#menu:not(.choose) h1{grid-area:1/1/2/3}#menu:not(.choose) :is(#news-btn,#loading){grid-area:1/3/2/5}#front{display:contents}#turn{grid-area:3/1;display:flex;align-items:center;background:#2a1f33d9;border-radius:6px}#turn b{min-width:132px;text-align:center}#turn button{font-size:26px;padding:0 18px;min-height:54px;background:none}#choose{grid-area:3/2;font-size:15px;min-height:54px}#menu:not(.choose) .row{display:contents}#menu:not(.choose) #go{grid-area:3/3/4/5;min-width:190px}#menu:not(.choose) .row button:not(.fire){grid-row:4;background:#2a1f33a0}
 #menu.choose #front{display:none}#menu.choose #done{display:block;grid-column:2;grid-row:1;justify-self:end;min-width:120px}#menu.choose #news-btn,#menu.choose .row button:not(.fire){display:none}body:not(.ready) #front *{visibility:hidden}#pause .panel{width:min(520px,100%);grid-template-columns:1fr 1fr}#pause :is(h2,.fire){grid-column:1/3}
 #result .panel{gap:8px;width:min(620px,100%)}#award .medal{width:40px;height:40px}#big{font-size:50px}#facts{font-size:15px;gap:0}#facts li{padding:3px 0}h2{font-size:26px}}
 @media(max-width:620px) and (pointer:fine){#menu .panel{display:grid;grid-template-columns:minmax(0,1fr)}#menu .panel>*{grid-column:1!important;grid-row:auto!important}.screen{background:#1c1424c4!important}#maps button{min-height:92px}#dash{transform:scale(.7);transform-origin:100% 100%}#map{width:96px;height:96px}#legend{bottom:130px}}
@@ -114,17 +116,17 @@ body{inset:0 auto auto 100%;width:100vh;width:100dvh;height:100vw;transform:rota
   <div id="cars" class="pick" role="group" aria-label="Car"></div>
   <div id="maps" class="pick" role="group" aria-label="Map"></div>
   <div id="modes" class="pick" role="group" aria-label="Mode"></div>
-  <div id="aim"><p id="about"></p><button id="spots-btn" data-open="spots" hidden>City places and stars</button><div id="rounds" class="pick" role="group" aria-label="Number of laps" hidden></div></div>
+  <div id="aim"><p id="about"></p><button id="spots-btn" data-open="spots" hidden>City places and stars</button><p id="record-top" hidden></p><div id="rounds" class="pick" role="group" aria-label="Number of laps" hidden></div></div>
   <div id="front"><div id="turn" role="group" aria-label="Car"><button id="car-prev" aria-label="Previous car">‹</button><b id="car-is"></b><button id="car-next" aria-label="Next car">›</button></div><button id="choose"></button></div>
   <button id="done">Back</button>
-  <div class="row"><button id="go" class="fire">Drive</button><button id="two">Play online</button><button data-open="help">How to drive</button><button data-open="tune">Settings</button></div>
+  <div class="row"><button id="go" class="fire">Drive</button><button id="records-btn" data-open="records">Records</button><button id="two">Play online</button><button data-open="help">How to drive</button><button data-open="tune">Settings</button></div>
   <p id="loading" role="status">Loading the car…</p>
   <p id="brief"><kbd>W A S D</kbd> or <kbd>arrows</kbd> drive, <kbd>Space</kbd> handbrake, <kbd>Shift</kbd> clutch</p>
   <button id="news-btn"></button>
 </div></section>
 <section id="pause" class="screen" aria-label="Pause" hidden><div class="panel">
   <h2 id="pause-title">Paused</h2>
-  <button id="resume" class="fire">Continue</button><button id="again-p">Start over</button><button id="spots-p" data-open="spots" hidden>City places</button><button id="to-menu">Change car, map or mode</button><button id="duo-btn" aria-controls="duo">Play online</button><button data-open="help">How to drive</button><button id="tune-btn" data-open="tune" aria-controls="tune">Settings</button>
+  <button id="resume" class="fire">Continue</button><button id="again-p">Start over</button><button id="spots-p" data-open="spots" hidden>City places</button><button data-open="records">Records</button><button id="to-menu">Change car, map or mode</button><button id="duo-btn" aria-controls="duo">Play online</button><button data-open="help">How to drive</button><button id="tune-btn" data-open="tune" aria-controls="tune">Settings</button>
 </div></section>
 <section id="result" class="screen" aria-label="Result" hidden><div class="panel">
   <h2 id="res-title"></h2><div id="award"><span class="medal" id="res-medal"></span><span id="big"></span></div>
@@ -140,6 +142,7 @@ body{inset:0 auto auto 100%;width:100vh;width:100dvh;height:100vw;transform:rota
 <aside id="duo" class="side" aria-label="Play online" hidden><header><h2>Play online</h2><button data-close>Close</button></header>
   <p>Up to four players. Everyone opens this same link on their own phone or computer, signs in, and presses Join.</p><p id="duo-state" role="status"></p><div class="row"><button id="duo-join">Join</button><button id="duo-race" hidden>Start race, 5 laps</button><button id="duo-go" hidden></button></div></aside>
 <aside id="spots" class="side" aria-label="City places" hidden><header><h2>City places</h2><button data-close>Close</button></header><p>Teal signs on the road mark them, and stars show them on the map. Drive in and the task starts.</p><p id="spot-total"></p><ul id="spot-list"></ul></aside>
+<aside id="records" class="side" aria-label="Records" hidden><header><h2>Records</h2><button data-close>Close</button></header><h3 id="records-map"></h3><p id="records-state" role="status"></p><div id="records-list"></div></aside>
 <aside id="news" class="side" aria-label="What changed" hidden><header><h2>What changed</h2><button data-close>Close</button></header><div id="news-list"></div></aside>
 <aside id="help" class="side" aria-label="How to drive" hidden><header><h2>How to drive</h2><button data-close>Close</button></header>
   <h3>Start a slide</h3><p>Build speed, steer in and pull the handbrake for a moment. Then stay on the gas and steer into the slide to hold it.</p><p>Or kick the clutch: hold it with the gas down, and let go.</p><p>The E46 pushes with its back wheels, so gas holds the slide. The Tourneo pulls with its front wheels: slide it with the handbrake, and gas straightens it out. The E36 is a longer, calmer E46. The T2 is tall and slow to turn.</p>
@@ -147,6 +150,7 @@ body{inset:0 auto auto 100%;width:100vh;width:100dvh;height:100vw;transform:rota
   <h3>Points</h3><p>A bigger angle at a higher speed earns points faster. Keep sliding, or start the next slide before the bar runs out, and the multiplier grows up to ×5. Hit something hard and the slide is lost.</p>
   <h3>City places</h3><p>Six places in the city have a task of their own: teal signs on the road mark them. Drive in, do the task, and earn up to three stars in each.</p>
   <h3>Drift laps</h3><p>Choose 3, 5 or 10 laps. Every slide counts for the lap it ends in, and the total is added up at the finish.</p>
+  <h3>Records</h3><p>Press Records to see the best of everyone who plays this map. Race the ghost puts another player's best lap on the road as an orange car.</p>
   <h3>Lap times</h3><p>On every map but the city, follow the colored line on the road: green for gas, yellow to ease off, red to brake.</p>
   <div class="touch"><h3>On a phone</h3><p>Slide your left thumb sideways to steer: a little for a little, all the way for full lock. Let go and the wheels straighten.</p></div>
   <h3>Game controller</h3><p>Left stick steers, the triggers are gas and brake, A is the handbrake, X the clutch, Y puts the car back on the road and Start pauses.</p>
