@@ -2,6 +2,7 @@
 // tail lights and trim are drawn on it by the paint shader. Forward is +z, left is +x, ground is y = 0.
 import * as THREE from 'three';
 import { battered } from './damage.js';
+import { finish } from './finish.js';
 import { CAR } from './physics.js';
 import { sticker, logoLine, logoStack } from './brand.js';
 
@@ -146,11 +147,13 @@ const DETAIL = `
     // red brake lamp on the outside, a smaller clear lamp (reverse and indicator) and a red reflector strip.
     float t = lampD = smax(smax(max(.492 + (.885 - y) * .20 - ax, zz + 1.875 + (.885 - y) * .28), .662 - y, .045), y - .885, .035);
     lens = aa(t); trimM = max(trimM, aa(t - .007));
-    vec2 q = vec2(ax, y); float a = length(q - vec2(.703, .806)), b = length(q - vec2(.578, .806));
+    vec2 q = sink(.010), q2 = sink(.040), A = vec2(.703, .806), B = vec2(.578, .806); float a = length(q - A), b = length(q - B);
     float strip = max(.683 - y, y - .722);
     red = max(aa(a - .058), aa(strip) * .8); clearM = aa(b - .043);
     lampRing = max(line(a - .063, .0055), line(b - .047, .0045)) + .35 * clearM * line(b - .024, .002);
-    lampCore = exp(-a * a * 900.); amberM = clearM * exp(-b * b * 3200.);
+    float a2 = length(q2 - A), b2 = length(q2 - B); lampCore = exp(-a2 * a2 * 1500.); amberM = clearM * exp(-b2 * b2 * 5200.);
+    // Behind the clear cover: a silver tray with ribs, cups with facets, ringed red glass, and prisms in the strip.
+    lampIn = mix(.30 + .55 * ribs(q2.x, 95.), cup(q2 - B, .043), clearM); redIn = mix(.45 + .75 * prisms(q, 95.), (.50 + .5 * ribs(a, 110.)) * (.75 + .6 * cup(q2 - A, .058)), aa(a - .058));
   }
   if (zz > 1.7) {
     // Lower air intake with fog lamp pockets, and dark lamp housings.
@@ -198,7 +201,6 @@ function shellMaterial(color, glow, part) {
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvI = info; vP = rest;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#define PART ${PART}
 #include <common>
-      float hash1(vec3 p){ p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
       varying vec3 vI, vP; uniform float brakeGlow;
       float aa(float d){ float w = fwidth(d) * .75 + 1e-5; return 1. - smoothstep(-w, w, d); }
       float line(float d, float w){ float f = max(fwidth(d), 1e-5); return (1. - smoothstep(w, w + f * 1.2, abs(d))) * min(1., w * 2.5 / f); }
@@ -207,30 +209,27 @@ function shellMaterial(color, glow, part) {
       float smax(float a, float b, float k){ float h = max(k - abs(a - b), 0.); return max(a, b) + h * h / (4. * k); }
       float smin(float a, float b, float k){ return -smax(-a, -b, k); }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-      float ink = 0., lampD = 1., eyesD = 1., mouthD = 1., lampRing = 0., lampCore = 0., mesh = 0.; ${DETAIL}
+      float ink = 0., lampD = 1., eyesD = 1., mouthD = 1., lampRing = 0., lampCore = 0., lampIn = 0., redIn = 0., mesh = 0.; ${DETAIL}
       if (PART == 1 ? glassM < .5 : glassM > .5) discard;
       trimM *= 1. - max(glassM, lens); gap *= 1. - lens; if (PART > 0) { trimM = gap = ink = lens = red = sunM = 0.; }
-      float flake = PART == 0 ? (1. - max(max(trimM, lens), sunM)) * smoothstep(.0035, .0008, length(fwidth(vP))) : 0.;
       float grid = mesh * step(.35, fract(vP.x * 45.)) * step(.35, fract(vP.y * 45.));
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.012, .013, .015) * (1. - .7 * grid), trimM);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.004, .006, .008), max(sunM, PART == 1 ? 1. : 0.));
-      diffuseColor.rgb = mix(diffuseColor.rgb, mix(mix(vec3(.23, .21, .22), vec3(.62, .60, .60), clearM), vec3(.34, .004, .006), red), lens);
+      diffuseColor.rgb = mix(diffuseColor.rgb, mix(mix(vec3(.20, .195, .20), vec3(.80), clearM) * lampIn, vec3(.42, .004, .008) * redIn, red), lens);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.75, .26, .03), lens * amberM);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.75), lens * lampRing);
       diffuseColor.rgb *= 1. - .95 * gap;
-      if (PART == 0) diffuseColor.rgb *= mix(1., .5, (1. - max(trimM, lens)) * pow(1. - abs(dot(normalize(vNormal), normalize(vViewPosition))), 2.5));`)
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-      { vec3 cell = floor(vP * 700.); normal = normalize(normal + flake * .16 * (vec3(hash1(cell), hash1(cell + 7.), hash1(cell + 19.)) - .5)); }`)
+`)
       .replace('#include <opaque_fragment>', `
       if (PART == 0) outgoingLight *= (1. - .90 * gap) * (1. - .62 * ink * (1. - lens));
-      if (PART == 1) { float nv = abs(dot(normalize(vNormal), normalize(vViewPosition))); diffuseColor.a = mix(.92, .40, smoothstep(.0, .55, nv)); outgoingLight /= diffuseColor.a; }
+      if (PART == 1) { float nv = abs(dot(normalize(vNormal), normalize(vViewPosition))); diffuseColor.a = mix(.92, .32, smoothstep(.0, .50, nv)); outgoingLight /= diffuseColor.a; }
       #include <opaque_fragment>`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-      roughnessFactor = mix(mix(mix(roughnessFactor, .62, trimM), .03, sunM), .12, lens);`)
+      roughnessFactor = mix(mix(mix(roughnessFactor, .62, trimM), .03, sunM), .05, lens);`)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
-      metalnessFactor = mix(metalnessFactor * (1. - max(trimM, sunM)), .35, lens);`)
+      metalnessFactor = mix(metalnessFactor * (1. - max(trimM, sunM)), .0, lens);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      totalEmissiveRadiance += lens * red * vec3(1., .012, .01) * (.10 + lampCore * .6 + brakeGlow * (.35 + 4.2 * lampCore));`)
+      totalEmissiveRadiance += lens * red * vec3(1., .012, .01) * redIn * (.05 + .22 * night + lampCore * (.5 + 1.6 * night) + brakeGlow * (.55 + 6. * lampCore));`)
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
       #if PART != 2
       material.clearcoat *= 1. - .96 * trimM; material.clearcoat *= 1. - gap * (1. - lens);
@@ -243,7 +242,7 @@ export function buildCar() {
   const car = new THREE.Group(), body = new THREE.Group(); car.add(body);
   const glow = { value: 0 }, COLOR = 0x1450b0;
   const std = o => new THREE.MeshStandardMaterial(o);
-  const solidPaint = new THREE.MeshPhysicalMaterial({ color: COLOR, envMapIntensity: 2.4, metalness: .62, roughness: .33, clearcoat: 1, clearcoatRoughness: .03 });
+  const solidPaint = new THREE.MeshPhysicalMaterial({ color: COLOR, envMapIntensity: 2.4, metalness: .62, roughness: .33, clearcoat: 1, clearcoatRoughness: .03, userData: { flake: 1 } });
   const trim = std({ color: 0x0d0e10, roughness: .6 }), well = std({ color: 0x050506, roughness: 1, side: THREE.DoubleSide });
   const chrome = std({ color: 0xdfe2e6, metalness: 1, roughness: .1, side: THREE.DoubleSide });
   const steel = std({ color: 0x8b8f96, metalness: 1, roughness: .32, side: THREE.DoubleSide });
@@ -315,7 +314,7 @@ export function buildCar() {
 
   // Rear wiper, third brake light, hatch handle and a small diffuser.
   { const w = add(box(.40, .009, .014), trim, .15, 1.03, -1.968); w.rotation.set(-.6, 0, .05); add(new THREE.CylinderGeometry(.016, .02, .03, 16).rotateX(Math.PI / 2 - .5), trim, -.03, 1.0, -2.0); }
-  add(box(.30, .016, .01), new THREE.MeshStandardMaterial({ color: 0x7a0a0c, emissive: 0xff1408, emissiveIntensity: .5, roughness: .2 }), 0, 1.262, -1.555);
+  add(box(.30, .016, .01), new THREE.MeshStandardMaterial({ color: 0x7a0a0c, emissive: 0xff1408, emissiveIntensity: .5, roughness: .2, userData: { brake: true } }), 0, 1.262, -1.555);
   for (const x of [-.24, -.08, .08, .24]) add(box(.012, .075, .16), trim, x, .285, backZ(x, .28) + .035);
   for (const x of [-1, 1]) add(box(.15, .03, .008), new THREE.MeshStandardMaterial({ color: 0x8c0c10, roughness: .25, emissive: 0x500000, emissiveIntensity: .4 }), x * .62, .40, backZ(.62, .40) - .003).rotation.y = -x * .16;
   // Exhaust: twin tips on the left, where the flames come out.
@@ -347,7 +346,7 @@ export function buildCar() {
   for (const side of [1, -1]) body.add(sticker(hull, { from: [side * 1.6, .655, .165], dir: [-side, 0, 0], right: [0, 0, -side], w: .98, h: .23, size: 1024, draw: (g, w, h) => logoLine(g, w / 2, h / 2, h * .94, '#ffffff', '#ffffff') }));
   body.add(sticker(hull, { from: [0, 2, 1.36], dir: [0, -1, 0], right: [1, 0, 0], w: .56, h: .56, ny: 20, nx: 20, draw: (g, w, h) => logoStack(g, w / 2, h / 2, h * .96, '#ffffff', '#ffffff') }));
   body.position.y = -.032; merge(body, hull, lining, glass, helm.parent, ...body.children.filter(m => m.renderOrder > 2)); merge(helm); wheels.forEach(w => { merge(w.spin); merge(w.pivot, w.spin); });
-  return { car, body, wheels, glow, pipes, helm, eye: [.34, 1.16, .06] };
+  return finish({ car, body, wheels, glow, pipes, helm, eye: [.34, 1.16, .06] }, { id: 'e46', axles: ARCH.z, flake: 1, bare: 'max(max(trimM, lens), sunM)', disc: .158, wipe: { at: .90, stretch: 1.25, x: [.44, -.14], reach: .52, from: .25 } });
 }
 
 // The same shell without the triangles below `y`, for the glass.

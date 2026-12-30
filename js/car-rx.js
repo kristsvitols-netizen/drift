@@ -2,6 +2,7 @@
 // shell through cross-sections, with glass, lamps, grille and panel gaps drawn on it by the paint shader. Forward is +z, left is +x, ground is y = 0.
 import * as THREE from 'three';
 import { battered } from './damage.js';
+import { finish } from './finish.js';
 import { merge, above } from './car.js';
 import { sticker, logoLine, logoStack } from './brand.js';
 
@@ -111,22 +112,22 @@ function shellMaterial(color, glow, part) {
       if (PART == 1 ? glassM < .5 : glassM > .5) discard;
       float lens = max(max(head, tail), max(amber2, fog)); trimM *= 1. - max(glassM, max(lens, chromeM)); gap *= 1. - lens; if (PART > 0) { trimM = gap = ink = head = tail = bars = chromeM = amber2 = fog = lens = mesh2 = 0.; }
       if (PART == 0) { diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.62, .17, .070), liveA); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.012), max(liveB, liveC)); }
-      vec2 lp = vec2(ax, y - .10 * (ax - .55) - .63); float barL = max(line(lp.y - .020, .007), line(lp.y + .022, .007)) * step(.425, ax) * step(ax, .745); float ring = 0., bowl = barL, core = head * barL * .55;
+      vec2 lp = vec2(ax, y - .10 * (ax - .55) - .63); float barL = max(line(lp.y - .020, .007), line(lp.y + .022, .007)) * step(.425, ax) * step(ax, .745); vec2 rq = sink(.030), tq = sink(.012); float cells = .30 + .70 * smoothstep(.0, .10, abs(fract((rq.x - .4) * 44.) - .5) * 1.8 + .02), ring = 0., bowl = barL, core = head * barL * .55 * cells, tailIn = .40 + .55 * ribs(tq.x + tq.y, 90.) + .35 * prisms(tq, 55.), tube = exp(-pow((lampD + .020) / .006, 2.));
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.011, .012, .013) + .02 * mesh2 * step(.4, fract((vP.x + vP.y) * 26.)) * step(.4, fract((vP.x - vP.y) * 26.)), trimM); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.09), bars);
       if (PART == 1) diffuseColor.rgb = vec3(.004, .006, .008);
-      diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.035, .038, .042), vec3(.45, .47, .5), max(bowl * .55, ring)), head); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.55), fog); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.82), chromeM);
+      diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.030, .032, .036) + .10 * ribs(rq.x, 130.) * ribs(rq.y, 130.), vec3(.45, .47, .5), max(bowl * .55, ring)), head); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.55), fog); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.82), chromeM);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.72, .20, .015) * (.75 + .25 * step(.5, fract(y * 90.))), amber2);
-      diffuseColor.rgb = mix(diffuseColor.rgb, mix(mix(vec3(.36, .004, .006), vec3(.62, .17, .012), amberM), vec3(.52), clearM), tail); diffuseColor.rgb *= 1. - .8 * lampLine;
+      diffuseColor.rgb = mix(diffuseColor.rgb, mix(mix(vec3(.38, .004, .006), vec3(.62, .17, .012), amberM), vec3(.52), clearM) * tailIn, tail); diffuseColor.rgb *= 1. - .8 * lampLine;
       diffuseColor.rgb *= 1. - .92 * gap; float shine = chromeM;`)
       .replace('#include <opaque_fragment>', `
       if (PART == 0) outgoingLight *= (1. - .88 * gap) * (1. - .6 * ink * (1. - lens));
       if (PART == 1) { float nv = abs(dot(normalize(vNormal), normalize(vViewPosition))), front = smoothstep(-.32, -.28, vI.y); diffuseColor.a = mix(.95, mix(.82, .45, front), smoothstep(.0, .55, nv)); outgoingLight /= diffuseColor.a; }
       #include <opaque_fragment>`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(mix(mix(roughnessFactor, .62, trimM), .12, lens), .12, shine);')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(mix(mix(roughnessFactor, .62, trimM), .05, lens), .12, shine);')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor = mix(metalnessFactor * (1. - max(trimM, lens)), 1., shine);')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       totalEmissiveRadiance += vec3(9., 7.6, 5.6) * core * .9 + vec3(.5, .42, .3) * head * bowl + vec3(2.2, 1.9, 1.4) * fog * exp(-fogD * fogD * 900.);
-      totalEmissiveRadiance += tail * (1. - max(amberM, clearM)) * vec3(1., .012, .01) * (.16 + .5 * .6 + brakeGlow * 1.9) + max(amberM, amber2) * vec3(.10, .025, .0);`)
+      totalEmissiveRadiance += tail * (1. - max(amberM, clearM)) * vec3(1., .012, .01) * (tailIn * (.05 + .15 * night + brakeGlow * 1.5) + tube * (1.1 + .9 * night + 4. * brakeGlow)) + max(amberM, amber2) * vec3(.10, .025, .0);`)
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
       #if PART != 2
       material.clearcoat *= (1. - .96 * trimM) * (1. - gap);
@@ -138,7 +139,7 @@ function shellMaterial(color, glow, part) {
 export function buildRx() {
   const car = new THREE.Group(), body = new THREE.Group(), glow = { value: 0 }, COLOR = 0xe9e2d6; car.add(body); car.userData.lamps = [.58, .63, 1.85];
   const std = o => new THREE.MeshStandardMaterial(o), V = (...p) => new THREE.Vector3(...p), V2 = p => new THREE.Vector2(...p), box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
-  const paint = new THREE.MeshPhysicalMaterial({ color: COLOR, envMapIntensity: 1.6, roughness: .33, clearcoat: 1, clearcoatRoughness: .03 }), copper = new THREE.MeshPhysicalMaterial({ color: 0xcf734f, roughness: .35, clearcoat: 1, clearcoatRoughness: .05 });
+  const paint = new THREE.MeshPhysicalMaterial({ color: COLOR, envMapIntensity: 1.6, roughness: .33, clearcoat: 1, clearcoatRoughness: .03 }), copper = new THREE.MeshPhysicalMaterial({ color: 0xcf734f, roughness: .35, clearcoat: 1, clearcoatRoughness: .05, userData: { flake: .3 } });
   const carbon = std({ color: 0x111215, roughness: .42, metalness: .2 }), trim = std({ color: 0x0d0e10, roughness: .7 }), well = std({ color: 0x050506, roughness: 1, side: THREE.DoubleSide }), steel = std({ color: 0x8b8f96, metalness: 1, roughness: .32, side: THREE.DoubleSide }), tube = std({ color: 0xc9ccd0, roughness: .45, metalness: .3 });
   const add = (geo, mat, x = 0, y = 0, z = 0, parent = body) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; parent.add(m); return m; };
   const rod = (a, b, r, mat, parent = body) => { const m = add(new THREE.CylinderGeometry(r, r, a.distanceTo(b), 10), mat, 0, 0, 0, parent); m.position.copy(a).lerp(b, .5); m.quaternion.setFromUnitVectors(V(0, 1, 0), b.clone().sub(a).normalize()); return m; };
@@ -212,5 +213,5 @@ export function buildRx() {
     wheels.push({ pivot, spin });
   }
   merge(body, hull, lining, glass, helmPlace, ...body.children.filter(m => m.renderOrder > 2)); merge(helm); wheels.forEach(w => { merge(w.spin); merge(w.pivot, w.spin); });
-  return { car, body, wheels, glow, pipes, helm, eye: [.34, 1.19, .0] };
+  return finish({ car, body, wheels, glow, pipes, helm, eye: [.34, 1.19, .0] }, { id: 'rx', axles: AXLES, flake: .3, bare: 'max(max(trimM, lens), max(liveB, liveC))', disc: .162, wipe: { at: .88, stretch: 1.2, x: [.02], reach: .60, from: .15 } });
 }
