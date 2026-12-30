@@ -65,6 +65,7 @@ export function createFlow(game) {
       const m = id === 'city' ? 'drift' : sliding(mode) ? mode : 'laps', v = m === 'laps' ? bestLap(id) : bestRun(id, m), got = medalFor(id, m, v); if (got) { const d = document.createElement('span'); d.className = 'medal'; d.dataset.m = got; d.title = MEDALS[got]; t.append(d); }
       t.append(v === null ? INFO[id] ? `${INFO[id].km.toFixed(1)} km` : `★ ${spots.total}/${spots.list.length * 3}` : m === 'laps' ? game.clock(v) : num(v));
     }
+    $('car-is').textContent = game.cars[game.carId].name; $('choose').textContent = `${game.maps[game.mapId]?.name ?? ''}, ${MODES[mode].name.toLowerCase()}: change`;
     if (game.mapId) $('about').textContent = MODES[mode].about(game.mapId, F); records();
   }
 
@@ -94,6 +95,9 @@ export function createFlow(game) {
   }
   function setMode(m) { mode = m; store('drift-mode', m); cards(); }
   $('cars').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { game.useCar(b.dataset.car); cards(); } });
+  // Phones open on the picture; the cards come on a tap.
+  const small = matchMedia('(max-height:600px),(pointer:coarse)'), choosing = on => { $('menu').classList.toggle('choose', on); $(on ? 'done' : 'choose').focus({ preventScroll: true }); }; $('choose').addEventListener('click', () => choosing(true)); $('done').addEventListener('click', () => choosing(false));
+  for (const [id, by] of [['car-prev', -1], ['car-next', 1]]) $(id).addEventListener('click', () => { const l = Object.keys(game.cars); game.useCar(l[(l.indexOf(game.carId) + by + l.length) % l.length]); cards(); });
   $('modes').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setMode(b.dataset.mode); });
   $('rounds').innerHTML = ROUNDS.map(n => `<button data-n="${n}">${n} laps</button>`).join('');
   $('rounds').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { rounds = +b.dataset.n; store('drift-rounds', rounds); cards(); } });
@@ -169,7 +173,7 @@ export function createFlow(game) {
   function update(dt, now) {
     if (!round || round.over || screen === 'result') return; const T = game.together();
     if (round.hold > -1 && round.mode !== 'free') {
-      const n = Math.ceil(round.hold); if (n !== round.told) { round.told = n; if (n >= 0) { $('count').hidden = false; $('count').textContent = n > 0 ? n : 'Go!'; game.sound()?.lap(n === 0); } } round.hold -= dt; document.body.classList.toggle('hold', waiting()); if (round.hold <= -1) $('count').hidden = true;
+      const n = Math.ceil(round.hold); if (n !== round.told) { round.told = n; if (n >= 0) { $('count').hidden = false; $('count').textContent = n > 0 ? n : 'Go!'; game.sound()?.count(n === 0); } } round.hold -= dt; document.body.classList.toggle('hold', waiting()); if (round.hold <= -1) $('count').hidden = true;
     }
     if (round.hold > 0 || T.held) return; slide(dt, now); if (!T.racing) { if (inCity()) spots.update(dt, now.car, now.angle, now.ground && now.angle >= 12 && now.speed > 5); }
     if (round.mode === 'driftlaps') { round.time += round.last ? 0 : dt; if (round.last) { round.left -= dt; if (points === 0 || round.left < -8) return endDrift(); } tell(); }
@@ -191,7 +195,7 @@ export function createFlow(game) {
     label(fresh); b.addEventListener('click', () => { side('news'); store('drift-news', NEWS[0].id); label(false); }); if (!fresh) store('drift-news', NEWS[0].id); }
 
   return {
-    modes: Object.keys(MODES), spots, begin, drive, menu, pause, lap, crash, jump, update, cards, records, side, refocus, get screen() { return screen; }, get mode() { return mode; }, setMode, get round() { return round; }, get total() { return total; }, get openSide() { return openSide(); },
+    modes: Object.keys(MODES), spots, begin, drive, menu, pause, lap, crash, jump, update, cards, records, side, refocus, get screen() { return screen; }, get mode() { return mode; }, setMode, get round() { return round; }, get total() { return total; }, get front() { return small.matches && !$('menu').classList.contains('choose'); }, get openSide() { return openSide(); },
     get held() { return waiting(); }, get over() { return screen === 'result'; },
     // The map is ready; Drive may have been pressed while it was loading.
     ready() { cards(); if (wantGo) begin(); },

@@ -12,4 +12,4 @@ hits.wav (crashes, bumps, landings, scraping along a barrier)
   Crash Collision by qubodup: https://opengameart.org/content/crash-collision
   Mechanical Explosion by spring-spring: https://opengameart.org/content/mechanical-explosion
 
-They were cut into loops and mixed by tools/make-sounds.py. All other sounds are made in the browser by js/sound-synth.js.
+They were cut into loops and mixed by tools/make-sounds.py, which also adds the ring of the metal and the scraping by calculation. All other sounds are made in the browser by js/sound-synth.js.

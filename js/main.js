@@ -112,7 +112,7 @@ function chase(r) {
 }
 function useCar(id) {
   if (id === carId || !CARS[id] || mapBusy) return; together.cancel(); const here = model.car.position.clone(); laps?.stop(); takeCar(id); model.car.position.copy(here);
-  if (city) { takeLaps(); showAids(); reset(true); showLap(true); lift.y = city.groundY(car.x, car.z); scenery(); }
+  if (city) { takeLaps(); showAids(); reset(true); showLap(true); lift.y = city.groundY(car.x, car.z); scenery(); } if (!started) sound?.blip();
   if (started) note(CARS[id].name); try { localStorage.setItem('drift-car', id); } catch { /* storage is optional */ }
 }
 // On an upright phone the page is turned a quarter by the style sheet, so the size comes from the page and not from the window.
@@ -151,9 +151,10 @@ addEventListener('keydown', e => {
 // The next map or the other car, from the keyboard. While driving, the round starts again there.
 async function change(map) { if (mapBusy || !city) return; const next = (l, now) => l[(l.indexOf(now) + 1) % l.length], was = flow.screen; if (map) await useMap(next(Object.keys(MAPS), mapId)); else useCar(next(Object.keys(CARS), carId)); flow.cards(); if (was === 'drive') flow.begin(); }
 addEventListener('keyup', e => { if (e.code in KEYS) down[KEYS[e.code]].delete(e.code); });
-for (const ev of ['pointerdown', 'pointerup', 'keydown']) addEventListener(ev, () => sound?.wake(), true);
+for (const ev of ['pointerdown', 'pointerup', 'keydown']) addEventListener(ev, () => { if (!started && !paused) sound?.start(); sound?.wake(); }, true);
+document.addEventListener('click', e => { const b = e.target.closest?.('button'); if (b && b.closest('.screen, .side, dialog, #top')) sound?.tap(!!b.closest('.pick')); }, true);
 addEventListener('blur', releaseAll);
-const quiet = () => { if (!started || paused || flow.screen === 'pause' && !shared()) sound?.suspend(); else sound?.resume(); };
+const quiet = () => { sound?.home(!started); if (paused || flow.screen === 'pause' && !shared()) sound?.suspend(); else sound?.resume(); };
 const shared = () => together.state === 'on';       // with another player on the line the world doesn't stop for a menu
 document.addEventListener('visibilitychange', () => { paused = document.hidden; releaseAll(); if (paused && flow.screen === 'drive' && !shared()) flow.pause(); quiet(); });
 // Phones that allow it get the whole screen, locked sideways. iPhones don't, and use the turned page instead.
@@ -250,20 +251,21 @@ function dentAt(px, pz, nx, nz, v) {
 function repair() { if (!damage.count) return; if (Math.hypot(car.u, car.v) > 1.5) return note('Stop the car to repair it', 2200); damage.repair(); note('Repaired'); }
 // Pushes the car out of something solid at (px, pz); (nx, nz) points from the obstacle to the car.
 // `solid` is false for deep snow.
-function bump(px, pz, nx, nz, depth, solid = true) {
+// `on` is what it is made of, for the sound: 'wall', 'rail', 'tree' or 'car'.
+function bump(px, pz, nx, nz, depth, solid = true, on = 'wall') {
   car.x += nx * depth; car.z += nz * depth;
   const s = Math.sin(car.h), c = Math.cos(car.h), rx = px - car.x, rz = pz - car.z;
   let vx = s * car.u + c * car.v, vz = c * car.u - s * car.v;
   const pvx = vx + car.r * rz, pvz = vz - car.r * rx, into = pvx * nx + pvz * nz;
   if (into >= 0) return;
-  if (into < -0.8 && clock - lastHit > 0.15) { lastHit = clock; sound?.hit(Math.min(1, -into / 14), !!city.snow && solid === false); if (solid) { flow.crash(-into); if (into < -5) model.pop?.(); } }
+  if (into < -0.8 && clock - lastHit > 0.15) { lastHit = clock; sound?.hit(Math.min(1, -into / 14), solid ? on : 'soft'); if (solid) { flow.crash(-into); if (into < -5) model.pop?.(); } }
   if (solid && -into > LEAST && clock - lastDent > .12) dentAt(px, pz, nx, nz, -into);
   const hit = (dx, dz, amount) => {
     const arm = rz * dx - rx * dz, j = amount / (1 / CAR.mass + arm * arm / CAR.inertia);
     vx += j * dx / CAR.mass; vz += j * dz / CAR.mass; car.r += arm * j / CAR.inertia; return j;
   };
   hit(nx, nz, -(into < -1.5 ? 1.25 : 1) * into);             // only a real hit bounces; a car that leans on the wall stays there
-  const along = -pvx * nz + pvz * nx; if (solid) sound?.scrape(Math.abs(along));
+  const along = -pvx * nz + pvz * nx; if (solid) sound?.scrape(Math.abs(along), on);
   hit(-nz, nx, -Math.sign(along) * Math.min(Math.abs(along), 0.2 * -into));
   car.u = s * vx + c * vz; car.v = c * vx - s * vz;
   if (Math.abs(car.r) > 3) car.r = Math.sign(car.r) * (3 + 1.6 * Math.tanh((Math.abs(car.r) - 3) / 3));   // bodywork crumples: a crash turns the car, it doesn't make it a spinning top
@@ -284,22 +286,22 @@ function hitBox(b) {
   const depth = corners.map(([x, z]) => (x * nx + z * nz) * (mine ? 1 : -1)), most = Math.max(...depth); let px = 0, pz = 0, n = 0;
   corners.forEach(([x, z], i) => { if (depth[i] > most - 0.04) { px += x; pz += z; n++; } });
   px /= n; pz /= n; if (!mine) { px = Math.min(b.x1, Math.max(b.x0, px)); pz = Math.min(b.z1, Math.max(b.z0, pz)); }
-  bump(px, pz, nx, nz, best);
+  const w = Math.min(b.x1 - b.x0, b.z1 - b.z0), l = Math.max(b.x1 - b.x0, b.z1 - b.z0); bump(px, pz, nx, nz, best, true, b.on ?? (l < 1 ? 'rail' : w > 1.4 && w < 2.3 && l > 3.4 && l < 5.6 ? 'car' : 'wall'));
 }
 function collide() {
   for (const b of city.boxes) hitBox(b);
   for (const p of city.circles) {
     if (Math.abs(p.x - car.x) > 3 + p.r || Math.abs(p.z - car.z) > 3 + p.r) continue;
     const [l, f] = local(p.x, p.z), cl = Math.min(CAR.half, Math.max(-CAR.half, l)), cf = Math.min(CAR.front, Math.max(CAR.back, f));
-    const [x, z] = world(cl, cf), dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz);
-    if (d < p.r) { if (d > 1e-4) bump(x, z, dx / d, dz / d, p.r - d); else { const e = Math.hypot(car.x - p.x, car.z - p.z) || 1; bump(p.x, p.z, (car.x - p.x) / e, (car.z - p.z) / e, 0.2); } }
+    const [x, z] = world(cl, cf), dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz), made = p.on ?? (p.r < .4 ? 'rail' : 'wall');
+    if (d < p.r) { if (d > 1e-4) bump(x, z, dx / d, dz / d, p.r - d, true, made); else { const e = Math.hypot(car.x - p.x, car.z - p.z) || 1; bump(p.x, p.z, (car.x - p.x) / e, (car.z - p.z) / e, 0.2, true, made); } }
   }
   if (city.outside) {                                // the barrier or the deep snow beside a track
     // The corners that are in deepest are hit together, at the point between them. One by one they would send the car spinning.
     const hits = [[CAR.half, CAR.front], [-CAR.half, CAR.front], [CAR.half, CAR.back], [-CAR.half, CAR.back]].map(([l, f]) => { const [x, z] = world(l, f); return { x, z, d: city.outside(x, z) }; }).filter(p => p.d > 0);
     if (hits.length) {
       const most = Math.max(...hits.map(p => p.d)), near = hits.filter(p => p.d > most - .12), x = near.reduce((a, p) => a + p.x, 0) / near.length, z = near.reduce((a, p) => a + p.z, 0) / near.length;
-      const gx = city.outside(x + .4, z) - city.outside(x - .4, z), gz = city.outside(x, z + .4) - city.outside(x, z - .4), g = Math.hypot(gx, gz); if (g > .05) bump(x, z, -gx / g, -gz / g, Math.min(.35, most), !city.snow);
+      const gx = city.outside(x + .4, z) - city.outside(x - .4, z), gz = city.outside(x, z + .4) - city.outside(x, z - .4), g = Math.hypot(gx, gz); if (g > .05) bump(x, z, -gx / g, -gz / g, Math.min(.35, most), !city.snow, city.tight ? 'wall' : 'rail');
     }
   }
   const B = city.bounds; car.x = Math.min(B.x1 - .5, Math.max(B.x0 + .5, car.x)); car.z = Math.min(B.z1 - .5, Math.max(B.z0 + .5, car.z));
@@ -340,7 +342,7 @@ function meet() {
     if (!hit) continue; const [x, z, nx, nz] = hit;
     if (o.shaken) { car.x += nx * most * .1; car.z += nz * most * .1; continue; }
     const vx = s * car.u + c * car.v, vz = c * car.u - s * car.v, was = car.r, du = s * o.vx + c * o.vz, dv = c * o.vx - s * o.vz;
-    car.u -= du; car.v -= dv; bump(x, z, nx, nz, most * .5); car.u += du; car.v += dv;
+    car.u -= du; car.v -= dv; bump(x, z, nx, nz, most * .5, true, 'car'); car.u += du; car.v += dv;
     const px = (s * car.u + c * car.v - vx) / 2, pz = (c * car.u - s * car.v - vz) / 2; car.r = (car.r + was) / 2; if (Math.hypot(px, pz) < .15) continue;
     car.u = s * (vx + px) + c * (vz + pz); car.v = c * (vx + px) - s * (vz + pz); together.shove(o.id, [x, z, -px, -pz]);
   }
@@ -367,7 +369,7 @@ function snowDrive(dt) {
   const { y: at, road } = level(car.x, car.z), y = climb(at, dt, true), was = air.up; deep = 0;
   for (const [l, f] of [[.74, CAR.a], [-.74, CAR.a], [.74, -CAR.b], [-.74, -CAR.b]]) deep += city.deepSnow(...world(l, f)) / 4;
   air.vy -= 9.8 * dt; air.y += air.vy * dt; const rise = road && city.onIce(car.x, car.z) === 0 ? Math.max(-6, Math.min(3.5, (y - air.ground) / dt)) : Math.min(0, (y - air.ground) / dt); air.ground = y;
-  if (air.y <= y) { if (was > .12 && rise - air.vy > 1.2) { sound?.hit(Math.min(.5, (rise - air.vy) / 9), true); lift.bump = Math.min(.09, (rise - air.vy) * .022); if (car.u > 5) for (let i = 0; i < 26; i++) { const [x, z] = world((Math.random() - .5) * 1.9, (Math.random() - .5) * 3.6); smoke.powder(x, y + .15, z, Math.sin(car.h) * car.u * .5, 1.4, Math.cos(car.h) * car.u * .5, .3); } } air.y = y; air.vy = Math.max(-5, rise); }
+  if (air.y <= y) { if (was > .12 && rise - air.vy > 1.2) { sound?.hit(Math.min(.5, (rise - air.vy) / 9), 'soft'); lift.bump = Math.min(.09, (rise - air.vy) * .022); if (car.u > 5) for (let i = 0; i < 26; i++) { const [x, z] = world((Math.random() - .5) * 1.9, (Math.random() - .5) * 3.6); smoke.powder(x, y + .15, z, Math.sin(car.h) * car.u * .5, 1.4, Math.cos(car.h) * car.u * .5, .3); } } air.y = y; air.vy = Math.max(-5, rise); }
   air.up = air.y - y; const off = Math.min(1, Math.max(0, (air.up - .03) / .07)), ice = city.onIce(car.x, car.z);
   Object.assign(now, tune, { surface: (.66 - .24 * ice) * (1 - .97 * off) * (1 - .15 * deep), power: tune.power * (.85 - .16 * ice), help: tune.help * (CAR.fwd ? .45 : 1), calm: CAR.fwd ? 1 : 1.35 });   // slides on snow turn slowly enough to be caught
   if (!off) { const k = Math.exp(-deep * 1.1 * Math.min(1, .25 + Math.hypot(car.u, car.v) / 9) * dt);   // slow cars can dig themselves out
@@ -377,7 +379,7 @@ function snowDrive(dt) {
 function hillDrive(dt) {
   const y = climb(level(car.x, car.z).y, dt, false), was = air.up; air.vy -= 9.8 * dt; air.y += air.vy * dt; const rise = Math.max(-6, Math.min(6.5, (y - air.ground) / dt)); air.ground = y;
   if (air.y <= y) {
-    const drop = rise - air.vy; if (was > .1 && drop > 1.2) { sound?.hit(Math.min(.55, drop / 11), true); lift.bump = Math.min(.13, drop * .024); for (let i = 0; i < 14; i++) { const [x, z] = world((Math.random() - .5) * 1.7, (Math.random() - .5) * 3); smoke.dust(x, y + .1, z, Math.sin(car.h) * car.u * .4, .8, Math.cos(car.h) * car.u * .4, .16); } }
+    const drop = rise - air.vy; if (was > .1 && drop > 1.2) { sound?.hit(Math.min(.55, drop / 11), 'soft'); lift.bump = Math.min(.13, drop * .024); for (let i = 0; i < 14; i++) { const [x, z] = world((Math.random() - .5) * 1.7, (Math.random() - .5) * 3); smoke.dust(x, y + .1, z, Math.sin(car.h) * car.u * .4, .8, Math.cos(car.h) * car.u * .4, .16); } }
     if (jumped > .45) landed(jumped, Math.hypot(car.x - leftAt[0], car.z - leftAt[1])); jumped = 0; air.y = y; air.vy = Math.max(-6, rise);
   } else if (air.y - y > .06) { if (!jumped) leftAt = [car.x, car.z]; jumped += dt; }
   air.up = air.y - y; const fly = Math.min(1, Math.max(0, (air.up - .03) / .07)); now.surface *= 1 - .97 * fly; if (fly) return;
@@ -425,7 +427,7 @@ function effects(dt, input) {
   const s = Math.sin(car.h), c = Math.cos(car.h), vx = s * car.u + c * car.v, vz = c * car.u - s * car.v, t = CAR.track / 2, speed = Math.hypot(car.u, car.v);
   const rear = Math.max(0, car.rearSlip - 2.2), front = Math.max(0, car.frontSlip - 3); wet = 0; sprayed += dt; const flying = city.hills && air.up > .06;
   const splash = sprayed > 0.016; if (splash) sprayed = 0;
-  if (city.snow) { snowEffects(t, vx, vz, s, c, speed, rear, front, splash); engineSmoke(dt, vx, vz); smoke.update(dt); flames.update(dt); if (started) sound?.update(dt, car, input, { wet: .8, speed, snow: 1, ice: city.onIce(car.x, car.z), air: air.up > .06 ? 1 : 0 }); return; }
+  if (city.snow) { snowEffects(t, vx, vz, s, c, speed, rear, front, splash); engineSmoke(dt, vx, vz); smoke.update(dt); flames.update(dt); if (started) sound?.update(dt, car, input, { wet: .8, spray: 0, speed, snow: 1, ice: city.onIce(car.x, car.z), air: air.up > .06 ? 1 : 0 }); return; }
   [[t, CAR.a, front], [-t, CAR.a, front], [t, -CAR.b, rear], [-t, -CAR.b, rear]].forEach(([l, f, slip], i) => {
     const [x, z] = world(l, f), y = city.groundY(x, z), flat = y < 0.02, under = city.dry ? city.under(x, z) : 0, water = flat && !city.dry ? puddleAt(x, z) : 0; wet += under ? .2 : water / 4;
     skids.mark(i, x, z, flying ? 0 : flat || city.dry ? Math.min(0.62, slip * 0.09) * (1 - water) * (under ? .6 : 1) : 0, city.dry ? y : 0);
@@ -477,12 +479,14 @@ function drawMap() {
 function lapEvent(e) { if (e === 'best') board.add('laps', mapId, carId); if (e && flow.over) return; if (!together.racing && (e === 'best' || e === 'lap')) sound?.cheer(nearCrowd() * (e === 'best' ? 1 : .5)); if (!together.racing && flow.lap(e, laps.last)) return; if (together.racing) { if (e === 'best' || e === 'lap') sound?.lap(e === 'best'); together.lap(e); return; } if (e === 'best' || e === 'lap') sound?.lap(e === 'best'); if (e === 'best') note(`Best lap ${clockText(laps.best)}`, 3500); else if (e === 'lap') note(`Lap ${clockText(laps.last)}, ${(laps.last - laps.best).toFixed(2)} s behind your best`, 3500); else if (e === 'start') note(!laps.on ? 'Lap started' : laps.rival ? `Chase ${laps.rival.name}` : laps.best ? 'Chase your best lap' : 'Lap started. Follow the ghost car', 2200); }
 function showLap(force) { if (!laps) return; if (force) shown.lap = shown.best = null; text('lap-time', laps.time === null ? '0:00.00' : clockText(laps.time)); const d = laps.gain; text('lap-gain', d === null ? '' : `${d < 0 ? '−' : '+'}${Math.abs(d).toFixed(1)}`); $('lap-gain').classList.toggle('slow', d > 0); text('lap-best', laps.rival ? `${laps.rival.name} ${clockText(laps.rival.time)}` : laps.best ? 'Best ' + clockText(laps.best) : 'Cross the line to start a lap'); }
 // The start screen: the camera sways a little, the car stands still with its lights on.
+let middle = 0;                                       // 1: nothing covers the left half, so the picture is centred
 function drawHome(dt) {
+  { const to = flow.front ? 1 : 0; middle = dt > 0 && !calmMotion ? middle + (to - middle) * Math.min(1, dt * 5) : to; }
   look += calmMotion ? 0 : dt; const [ex, ey, ez] = HOME.eye, a = Math.sin(look * .13) * .9, wide = camera.aspect > 1.1, c = HOME.car;
-  if (Math.abs(camera.fov - 56) > .02) { camera.fov = 56; camera.updateProjectionMatrix(); }
-  if (wide) { camera.position.set(ex + a, ey + Math.sin(look * .09) * .12, ez); camera.lookAt(HOME.look[0] + a * .3, HOME.look[1], HOME.look[2]); } else { camera.position.set(c.x - 1 + a, 1.6, c.z + 8.5); camera.lookAt(c.x, 2.6, c.z); }
+  { const f = 56 - 10 * middle; if (Math.abs(camera.fov - f) > .02) { camera.fov = f; camera.updateProjectionMatrix(); } }
+  if (wide) { camera.position.set(ex + a, ey + Math.sin(look * .09) * .12, ez); camera.lookAt(HOME.look[0] + a * .3 + middle * 14, HOME.look[1] - middle * 4.6, HOME.look[2]); } else { camera.position.set(c.x - 1 + a, 1.6, c.z + 8.5); camera.lookAt(c.x, 2.6, c.z); }
   model.glow.value += -model.glow.value * Math.min(1, dt * 9); model.update?.(dt); together.update(dt, () => {}); for (const o of together.others) if (o.model) o.model.car.visible = false;
-  reflections.update(); graphics.render(dt, { car: { h: c.h }, carObject: model.car, box: CARS[carId].box, lights: 1 });
+  sound?.evening(dt); reflections.update(); graphics.render(dt, { car: { h: c.h }, carObject: model.car, box: CARS[carId].box, lights: 1 });
 }
 function draw(dt, input) {
   const ease = k => 1 - Math.exp(-k * dt), t = CAR.track / 2;
@@ -576,7 +580,7 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 const together = createTogether({
-  raced: (...a) => flow.raced(...a), scene, hide: hideFromPaint, cars: CARS, maps: MAPS, note, go: useMap, clock: clockText, shoved, look: () => reflections.map, beep: last => sound?.lap(last),
+  raced: (...a) => flow.raced(...a), scene, hide: hideFromPaint, cars: CARS, maps: MAPS, note, go: useMap, clock: clockText, shoved, look: () => reflections.map, beep: go => sound?.count(go),
   where() { if (!car || !city) return { map: null }; const s = Math.sin(car.h), c = Math.cos(car.h), T = city.track; return { map: mapId, car: carId, track: !!T, part: T ? ((T.locate(car.x, car.z).s - T.START) % T.LEN + T.LEN) % T.LEN / T.LEN : 0,
     x: car.x, y: lift.y, z: car.z, h: car.h, pitch: lift.pitch + lean.pitch, roll: lift.roll + lean.roll, steer: car.steer, u: car.u, vx: s * car.u + c * car.v, vz: c * car.u - s * car.v, r: car.r, slip: car.rearSlip, brake: model.glow.value > .5, dents: [damage.repairs, damage.count, damage.log] }; },
   // Everybody in their own painted box behind the line.
