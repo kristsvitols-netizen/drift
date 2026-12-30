@@ -157,7 +157,7 @@ export function createGraphics(renderer, scene, camera, { sky, lamps = [] }) {
     const hw = Math.ceil(w / 2), hh = Math.ceil(h / 2), low = quality.scale < 0.75;
     if (main.samples !== (low ? 2 : 4)) { main.samples = low ? 2 : 4; main.dispose(); }
     // A smaller shadow picture on slow computers.
-    if (sun.shadow.mapSize.x !== (low ? 2048 : 3072)) { sun.shadow.mapSize.set(low ? 2048 : 3072, low ? 1024 : 1536); sun.shadow.map?.setSize(sun.shadow.mapSize.x, sun.shadow.mapSize.y); }
+    if (sun.shadow.mapSize.x !== (low ? 2048 : 3072)) { sun.shadow.mapSize.set(low ? 2048 : 3072, low ? 1024 : 1536); sun.shadow.map?.dispose(); sun.shadow.map = null; renderer.shadowMap.needsUpdate = true; }
     for (const t of [main, joined, moved]) t.setSize(w, h); for (const t of [mirror, aoA, aoB]) t.setSize(hw, hh); for (const t of [volA, volB]) t.setSize(Math.ceil(w / 3), Math.ceil(h / 3));
     down.forEach((t, i) => t.setSize(Math.max(2, hw >> i), Math.max(2, hh >> i))); up.forEach((t, i) => t.setSize(Math.max(2, hw >> i), Math.max(2, hh >> i)));
     steps.value = low ? 14 : 20; camera.aspect = cw / ch; camera.updateProjectionMatrix();

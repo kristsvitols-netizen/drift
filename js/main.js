@@ -50,6 +50,7 @@ const MAPS = {
   circuit: { name: 'Race track', build: group => circuit(group, 'circuit') },
   ring: { name: 'Rocket Bean Ring', build: group => circuit(group, 'ring') },
   cauldron: { name: 'Raganas katls', build: group => circuit(group, 'cauldron') },
+  jumps: { name: 'Jump park', build: group => circuit(group, 'jumps') },
 };
 let city = null, cones = [], coneMesh = null, tall = [], laps = null, line = null, mapId = null, mapBusy = false;   // `city` is whichever map is showing
 async function useMap(id) {
@@ -209,12 +210,12 @@ function bump(px, pz, nx, nz, depth, solid = true) {
   let vx = s * car.u + c * car.v, vz = c * car.u - s * car.v;
   const pvx = vx + car.r * rz, pvz = vz - car.r * rx, into = pvx * nx + pvz * nz;
   if (into >= 0) return;
-  if (into < -0.8 && clock - lastHit > 0.15) { lastHit = clock; sound?.hit(Math.min(1, -into / 14), !!city.snow && solid === false); if (solid) flow.crash(-into); }
+  if (into < -0.8 && clock - lastHit > 0.15) { lastHit = clock; sound?.hit(Math.min(1, -into / 14), !!city.snow && solid === false); if (solid) { flow.crash(-into); if (into < -5) model.pop?.(); } }
   const hit = (dx, dz, amount) => {
     const arm = rz * dx - rx * dz, j = amount / (1 / CAR.mass + arm * arm / CAR.inertia);
     vx += j * dx / CAR.mass; vz += j * dz / CAR.mass; car.r += arm * j / CAR.inertia; return j;
   };
-  hit(nx, nz, -1.25 * into);
+  hit(nx, nz, -(into < -1.5 ? 1.25 : 1) * into);             // only a real hit bounces; a car that leans on the wall stays there
   const along = -pvx * nz + pvz * nx; if (solid) sound?.scrape(Math.abs(along));
   hit(-nz, nx, -Math.sign(along) * Math.min(Math.abs(along), 0.2 * -into));
   car.u = s * vx + c * vz; car.v = c * vx - s * vz;
@@ -312,8 +313,11 @@ let steps = 0;                                       // counted across frames, s
 const now = {}; let lapFirst = true, deep = 0;
 // Take-off follows the smooth line of the road. The lumps of snow beside it only rock the car: they must never throw it up.
 const level = (x, z) => { if (city.hills) return { y: city.track.groundY(x, z), road: true }; const at = city.track.locate(x, z); return { y: city.track.roadY(at.s) * (1 - city.onIce(x, z)), road: Math.abs(at.d) < city.track.HALF - .2 }; };
+// Beside a track the nearest piece of road can change from one moment to the next, and with it the height of the land. The ground under the car
+// therefore never moves faster than the car could climb, or a car pushed against the edge there would be thrown up again and again.
+const climb = (y, dt, both) => { const most = (.5 + .45 * Math.hypot(car.u, car.v)) * dt; return Math.max(both ? air.ground - most : -Infinity, Math.min(air.ground + most, y)); };
 function snowDrive(dt) {
-  const { y, road } = level(car.x, car.z), was = air.up; deep = 0;
+  const { y: at, road } = level(car.x, car.z), y = climb(at, dt, true), was = air.up; deep = 0;
   for (const [l, f] of [[.74, CAR.a], [-.74, CAR.a], [.74, -CAR.b], [-.74, -CAR.b]]) deep += city.deepSnow(...world(l, f)) / 4;
   air.vy -= 9.8 * dt; air.y += air.vy * dt; const rise = road && city.onIce(car.x, car.z) === 0 ? Math.max(-6, Math.min(3.5, (y - air.ground) / dt)) : Math.min(0, (y - air.ground) / dt); air.ground = y;
   if (air.y <= y) { if (was > .12 && rise - air.vy > 1.2) { sound?.hit(Math.min(.5, (rise - air.vy) / 9), true); lift.bump = Math.min(.09, (rise - air.vy) * .022); if (car.u > 5) for (let i = 0; i < 26; i++) { const [x, z] = world((Math.random() - .5) * 1.9, (Math.random() - .5) * 3.6); smoke.powder(x, y + .15, z, Math.sin(car.h) * car.u * .5, 1.4, Math.cos(car.h) * car.u * .5, .3); } } air.y = y; air.vy = Math.max(-5, rise); }
@@ -324,15 +328,16 @@ function snowDrive(dt) {
 }
 // On a dry track with hills the car follows the road, leaves it over the ramp and gets pulled down the slopes.
 function hillDrive(dt) {
-  const { y } = level(car.x, car.z), was = air.up; air.vy -= 9.8 * dt; air.y += air.vy * dt; const rise = Math.max(-6, Math.min(6.5, (y - air.ground) / dt)); air.ground = y;
+  const y = climb(level(car.x, car.z).y, dt, false), was = air.up; air.vy -= 9.8 * dt; air.y += air.vy * dt; const rise = Math.max(-6, Math.min(6.5, (y - air.ground) / dt)); air.ground = y;
   if (air.y <= y) {
     const drop = rise - air.vy; if (was > .1 && drop > 1.2) { sound?.hit(Math.min(.55, drop / 11), true); lift.bump = Math.min(.13, drop * .024); for (let i = 0; i < 14; i++) { const [x, z] = world((Math.random() - .5) * 1.7, (Math.random() - .5) * 3); smoke.dust(x, y + .1, z, Math.sin(car.h) * car.u * .4, .8, Math.cos(car.h) * car.u * .4, .16); } }
-    if (jumped > .45) note(`Jump: ${jumped.toFixed(1)} s, ${Math.hypot(car.x - leftAt[0], car.z - leftAt[1]).toFixed(0)} m`, 2600); jumped = 0; air.y = y; air.vy = Math.max(-6, rise);
+    if (jumped > .45) landed(jumped, Math.hypot(car.x - leftAt[0], car.z - leftAt[1])); jumped = 0; air.y = y; air.vy = Math.max(-6, rise);
   } else if (air.y - y > .06) { if (!jumped) leftAt = [car.x, car.z]; jumped += dt; }
   air.up = air.y - y; const fly = Math.min(1, Math.max(0, (air.up - .03) / .07)); now.surface *= 1 - .97 * fly; if (fly) return;
   const g = (f, l) => { const [x, z] = world(l, f); return city.track.groundY(x, z); }; car.u -= 9.8 * dt * .8 * Math.max(-.2, Math.min(.2, (g(1.3, 0) - g(-1.3, 0)) / 2.6));
 }
 let jumped = 0, leftAt = [0, 0];
+function landed(seconds, metres) { model.pop?.(); if (flow.jump(seconds, metres)) sound?.cheer(nearCrowd()); }
 // Grass is slippery and gravel slows the car down hard. Asphalt and kerbs grip fully.
 let off = 0, sunk = 0;
 function trackDrive(dt) {
@@ -360,7 +365,7 @@ function snowEffects(t, vx, vz, s, c, speed, rear, front, splash) {
     for (let k = amount + Math.random(); k > 1; k--) smoke.powder(x + (Math.random() - .5) * .25, y + .12, z + (Math.random() - .5) * .25, vx * .42 - s * kick * .22, 1 + Math.min(2.6, (speed + slip) * .09) + bank * 1.4, vz * .42 - c * kick * .22, Math.min(.34, .09 + slip * .022 + bank * .14));
   });
 }
-const nearCrowd = () => city.crowd ? Math.max(0, 1 - Math.hypot(car.x - city.crowd[0], car.z - city.crowd[1]) / 130) ** 1.5 : 0;
+const nearCrowd = () => Math.max(0, ...(city.crowds ?? []).map(([x, z]) => 1 - Math.hypot(car.x - x, car.z - z) / 130)) ** 1.5;
 function effects(dt, input) {
   const s = Math.sin(car.h), c = Math.cos(car.h), vx = s * car.u + c * car.v, vz = c * car.u - s * car.v, t = CAR.track / 2, speed = Math.hypot(car.u, car.v);
   const rear = Math.max(0, car.rearSlip - 2.2), front = Math.max(0, car.frontSlip - 3); wet = 0; sprayed += dt; const flying = city.hills && air.up > .06;
@@ -414,13 +419,14 @@ function draw(dt, input) {
   const ease = k => 1 - Math.exp(-k * dt), t = CAR.track / 2;
   const [fl, fr, rl, rr] = [[t, CAR.a], [-t, CAR.a], [t, -CAR.b], [-t, -CAR.b]].map(([l, f]) => city.groundY(...world(l, f)));
   const soft = city.snow ? 16 - 12 * deep : 16, mean = (fl + fr + rl + rr) / 4;
-  if (city.snow || city.hills) { const y = level(car.x, car.z).y; lift.snow += (mean - y - lift.snow) * ease(soft); lift.y = y + air.up + lift.snow; } else lift.y += (mean - lift.y) * ease(18);
+  if (city.snow || city.hills) { const y = air.ground; lift.snow += (mean - y - lift.snow) * ease(soft); lift.y = y + air.up + lift.snow; } else lift.y += (mean - lift.y) * ease(18);
   // In the air the car keeps the slope it left with and its nose sinks slowly.
   if (city.hills && air.up > .06) lift.pitch += (.05 - lift.pitch) * ease(1.1); else lift.pitch += ((rl + rr - fl - fr) / 2 / (CAR.a + CAR.b) - lift.pitch) * ease(soft); lift.roll += ((fl + rl - fr - rr) / 2 / CAR.track - lift.roll) * ease(soft);
   model.car.position.set(car.x, lift.y, car.z); model.car.rotation.set(lift.pitch, car.h, lift.roll, 'YXZ');
   lean.roll += (car.ay * 0.0085 - lean.roll) * ease(8); lean.pitch += (-car.ax * 0.0065 - lean.pitch) * ease(8);
   model.body.rotation.set(lean.pitch, 0, lean.roll); lift.bump *= 1 - ease(9); model.body.position.y = CARS[carId].bodyY - lift.bump;
   spin[0] += (CAR.fwd ? car.wheel : car.u / CAR.wheelR) * dt; spin[1] += (CAR.fwd ? car.back : car.wheel) * dt;
+  if (model.update?.(dt)) sound?.hit(.16);
   model.wheels.forEach((w, i) => { w.spin.rotation.x = spin[i >> 1]; if (i < 2) w.pivot.rotation.y = car.steer; });
   model.glow.value += (((car.reversing ? input.gas : input.brake) || input.hand ? 1 : 0) - model.glow.value) * ease(25);
 
@@ -443,7 +449,7 @@ function draw(dt, input) {
   text('kmh', String(Math.round(speed * 3.6)));
   text('gear', input.clutch ? 'N' : car.reversing ? 'R' : String(car.gear + 1));
   const turning = Math.min(1, car.rpm / 7000).toFixed(3); if (shown.rev !== turning) { shown.rev = turning; $('rev').style.strokeDashoffset = 100 - turning * 100; $('rev').classList.toggle('hot', car.rpm > 6100); }
-  if (started && dt > 0) flow.update(dt, { angle: Math.abs(car.slipAngle) * DEG, speed: car.u > 0 ? speed : 0, ground: air.up < .06 && (city.dry ? off < .5 : !city.snow || deep < .5) });
+  if (started && dt > 0) flow.update(dt, { angle: Math.abs(car.slipAngle) * DEG, speed: car.u > 0 ? speed : 0, air: !!city.hills && air.up > .06, ground: air.up < .06 && (city.dry ? off < .5 : !city.snow || deep < .5) });
   if (started) drawMap();
   city.update?.(dt, car.x, car.z); if (line) {
     line.update(car.x, car.z, speed); const over = speed - line.where(line.at + 2 + speed * .3).v, now = over > 1.8 ? 'brake' : over > -.6 ? 'ease' : 'gas';   // a moment ahead, so there is time to react

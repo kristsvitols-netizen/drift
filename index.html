@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>E46 Compact city drift</title>
-<meta name="claude:search" content="A 3D car drifting game in the browser. The player slides a blue E46 Compact or a black Ford Tourneo Connect with Rocket Bean ads. Six maps: a city at sunset, a snowy forest loop, a track on a frozen lake, a race track, the long Rocket Bean Ring, and Raganas katls, a hilly track with a jump ramp. Each map has its own light, from midday to northern lights. Free driving, lap runs with medals, 90-second drift runs with points, a ghost of the best lap, a racing line, and two-player races. Keyboard or touch controls, handling and graphics settings. Similar to an arcade drift or street racing game.">
+<meta name="claude:search" content="A 3D car drifting game in the browser. The player slides a blue E46 Compact or a black Ford Tourneo Connect with Rocket Bean ads. Seven maps: a city at sunset, a snowy forest loop, a track on a frozen lake, a race track, the long Rocket Bean Ring, Raganas katls, a hilly track with a jump ramp, and the Jump park, where the car flies over parked vans. Each map has its own light, from midday to northern lights. Free driving, lap runs with medals, 90-second drift runs with points, a ghost of the best lap, a racing line, and two-player races. Keyboard or touch controls, handling and graphics settings. Similar to an arcade drift or street racing game.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link href="https://fonts.googleapis.com/css2?family=Saira:ital,wdth,wght@0,75..100,400..800;1,75..100,700..800&display=swap" rel="stylesheet">
 <style>
@@ -19,14 +19,14 @@ kbd{font:600 14px/1 Saira,system-ui,sans-serif;padding:3px 7px;border-radius:4px
 
 /* Screens over the 3D picture: start, pause, result */
 .screen{position:fixed;inset:0;overflow-y:auto;touch-action:pan-y;padding:calc(clamp(16px,3.4vw,48px) + var(--t)) calc(clamp(16px,3.4vw,48px) + var(--r)) calc(clamp(16px,3.4vw,48px) + var(--b)) calc(clamp(16px,3.4vw,48px) + var(--l));display:flex;flex-direction:column;background:linear-gradient(90deg,#1c1424ee,#1c1424c4 34%,#1c142400 64%)}
-.panel{width:min(520px,100%);margin:auto 0;display:grid;gap:14px}
+.panel{width:min(600px,100%);margin:auto 0;display:grid;gap:14px}
 #pause,#result{background:linear-gradient(90deg,#1c1424f2,#1c1424b8 38%,#1c142440 70%)}
 #pause .panel{width:min(300px,100%);gap:8px}#pause h2{margin-bottom:8px}#pause button{text-align:left}
 .pick{display:grid;gap:8px}.pick button{background:#2a1f33e6;border:2px solid transparent}.pick button:hover{background:var(--lift)}.pick [aria-pressed=true]{border-color:var(--fire);background:var(--lift)}
 #cars{grid-template-columns:1fr 1fr}.pick button{padding:0 8px}#modes{grid-template-columns:repeat(3,1fr)}#modes button{padding:0 6px}
-#maps{grid-template-columns:repeat(3,minmax(0,1fr))}
+#maps{grid-template-columns:repeat(4,minmax(0,1fr))}#maps [data-map=jumps]{grid-column:span 2}
 #maps button{position:relative;padding:8px 10px;text-align:left;display:grid;align-content:space-between;min-height:112px;overflow:hidden;font-size:15px;line-height:1.15;background:linear-gradient(var(--sky1),var(--sky2) 74%,var(--land) 75%);text-shadow:0 1px 6px #000a}
-#maps button:hover{filter:brightness(1.15)}#maps svg{position:absolute;right:6px;top:26px;bottom:32px;width:60%;height:calc(100% - 58px);fill:none;stroke-linejoin:round;stroke-linecap:round;filter:drop-shadow(0 1px 3px #0008)}
+#maps button:hover{filter:brightness(1.15)}#maps svg{position:absolute;right:6px;top:38px;bottom:30px;width:60%;height:calc(100% - 68px);fill:none;stroke-linejoin:round;stroke-linecap:round;filter:drop-shadow(0 1px 3px #0008)}
 #maps small{font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;display:flex;align-items:center;gap:6px;min-height:18px}
 .medal{display:inline-block;width:14px;height:14px;border-radius:50%;flex:none;box-shadow:inset 0 0 0 3px #0003}.medal[data-m="3"]{background:#ffcf3f}.medal[data-m="2"]{background:#d5dde6}.medal[data-m="1"]{background:#d98a4e}
 #about{color:var(--soft);min-height:44px;font-size:15px}#brief{color:var(--soft);font-size:15px}

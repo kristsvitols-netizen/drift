@@ -48,7 +48,7 @@ function asphalt(group) {
     roughnessFactor = mix(.9, mix(mix(.88, .58, min(rubber, 1.)), .6, paint), wRough);`, `
     outgoingLight += lampLight(vW) * diffuseColor.rgb;`, { vertHead: '\nattribute vec3 road; varying vec3 vR;', vert: 'vR = road;', fragHead: '\nvarying vec3 vR;' });
   const D = [-HALF, -HALF + 1, -5, -2.5, 0, 2.5, 5, HALF - 1, HALF];
-  ribbon(group, m, D.length, i => { const s = i * DS; return D.map(d => { const [x, z] = beside(s, d); return [x, C.roadY(s), z, d, s, C.lineAt(s)]; }); }, 3, { ground: true });
+  ribbon(group, m, D.length, i => { const s = i * DS; return D.map(d => { const [x, z] = beside(s, d); return [x, C.inGap(s) ? C.base(x, z) : C.roadY(s), z, d, s, C.lineAt(s)]; }); }, 3, { ground: true });
 }
 
 // ---------- Kerbs ----------
@@ -146,8 +146,8 @@ function buildings(group, lamps, boxes) {
     const open = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.15, .78, .42) }), shut = std({ color: 0x9c1a10, roughness: .5 }), glass = std({ color: 0x1a2430, roughness: .26, metalness: .5 }); let k = 0;
     for (let z = -L + 3.9; z < L - 3; z += 5.8, k++) add(g, new THREE.BoxGeometry(.1, 3.1, 4.6), k % 3 === 1 ? open : shut, 5.02, 1.55, z).castShadow = false; add(g, new THREE.BoxGeometry(.1, 2.2, 2 * L - 6), glass, 4.22, 6, 0);
     for (const z of [-24, -6, 12]) { const [x, y] = beside(s + z, d + 9); lamps.push({ x, y: 5 + C.base(x, y), z: y }); } }
-  // Grandstand on the outside, with people in it.
-  { const s = START + 14, d = HALF + 5 + 4.5, g = place(s, d), p = new Pile(), L = 34, rows = 9, grey = rgb(0x8a8680), seat = [rgb(0x8e1d13), rgb(0x1f3f7a)]; solid(s, d + 5, 6, L);
+  // Grandstands on the outside, with people in them.
+  for (const s of C.STANDS) { const d = HALF + 5 + 4.5, g = place(s, d), p = new Pile(), L = 34, rows = 9, grey = rgb(0x8a8680), seat = [rgb(0x8e1d13), rgb(0x1f3f7a)]; solid(s, d + 5, 6, L);
     p.box(-.4, .1, 0, 1.6, -L, L, grey); for (let r = 0; r < rows; r++) { p.box(r * .95, r * .95 + .95, 0, 1.0 + r * .5, -L, L, grey); for (let b = 0; b < 6; b++) p.box(r * .95 + .45, r * .95 + .85, 1.0 + r * .5, 1.16 + r * .5, -L + b * 11.4 + .5, -L + b * 11.4 + 10.6, seat[(b + (r >> 2)) % 2]); }
     const top = rows * .95; p.box(top, top + .25, 0, 9.4, -L, L, rgb(0x6f6c68)); for (let z = -L; z <= L; z += 11.33) p.box(top - .1, top + .4, 0, 9.4, z - .15, z + .15, rgb(0x2a2d33)); p.quad([-1, 8.6, L + 1], [top + .6, 9.6, L + 1], [top + .6, 9.6, -L - 1], [-1, 8.6, -L - 1], rgb(0xc4c0b8)); p.box(-1.05, -.9, 8.3, 8.75, -L - 1, L + 1, rgb(0x9c1a10)); add(g, p.geometry(), paint);
     const body = new THREE.CapsuleGeometry(.17, .38, 1, 6), head = new THREE.SphereGeometry(.115, 6, 4), who = []; for (let r = 0; r < rows; r++) for (let z = -L + .8; z < L - .5; z += .62) if (R() < .62) who.push([r * .95 + .6 + R() * .08, 1.16 + r * .5, z + R() * .15, R()]);
@@ -166,23 +166,46 @@ function buildings(group, lamps, boxes) {
   { const list = []; let last = -200; for (let i = 0; i < N; i++) { const s = i * DS; if (Math.abs(C.BEND[i]) < 1 / 75 || s - last < 130 || Math.abs(s - START) < 90) continue;
       const side = -Math.sign(C.BEND[i]), t = s + 26, d = C.edgeAt(t, side) + 5, [x, z] = beside(t, side * d), [fx, fz] = pathAt(s - 45); if (C.outside(x, z) < 3) continue; last = s; list.push([x, C.groundY(x, z), z, Math.atan2(fx - x, fz - z)]); }
     billboards(group, list); }
-  if (C.JUMP) ramp(group, std, place, add);
+  for (const j of C.RAMPS) { ramp(j, group, std, place, add); if (j.gap) vans(j, group, std); }
 }
-// The ramp: black sides with copper edges, an arch of flags and arrows on the way up.
-function ramp(group, std, place, add) {
-  const J = C.JUMP, from = J.s - J.up, to = J.s + J.down, p = new Pile(), col = rgb(0x161414), edge = rgb(0xcf734f);
-  for (const side of [-1, 1]) for (let s = from; s < to; s += 1) { const [a, b] = [s, s + 1].map(q => { const [x, z] = beside(q, side * (HALF + .02)); return [x, C.base(x, z), z, C.rampY(q)]; }); if (a[3] + b[3] < .02) continue;
-    const quad = (y0, y1, c) => { const f = [[a[0], a[1] + y0(a), a[2]], [b[0], b[1] + y0(b), b[2]], [b[0], b[1] + y1(b), b[2]], [a[0], a[1] + y1(a), a[2]]]; if (side < 0) f.reverse(); p.quad(...f, c); }; quad(() => -.3, q => q[3] - .12, col); quad(q => q[3] - .12, q => q[3] + .02, edge); }
+// A jump: black sides with copper edges, arrows on the way up and an arch with its name.
+function ramp(J, group, std, place, add) {
+  const from = J.s + J.from, to = J.s + J.to, p = new Pile(), col = rgb(0x161414), edge = rgb(0xcf734f), side = (a, b, k) => { const quad = (y0, y1, c) => { const f = [[a[0], a[1] + y0(a), a[2]], [b[0], b[1] + y0(b), b[2]], [b[0], b[1] + y1(b), b[2]], [a[0], a[1] + y1(a), a[2]]]; if (k < 0) f.reverse(); p.quad(...f, c); }; quad(() => -.3, q => q[3] - .12, col); quad(q => q[3] - .12, q => q[3] + .02, edge); };
+  // Two walls along the road; behind the lip of a gap they stop and go on at the landing ramp.
+  for (const k of [-1, 1]) for (const [s0, s1] of J.gap ? [[from, J.s], [J.s + J.gap, to]] : [[from, to]]) for (let s = s0; s < s1 - .01; s += 1) { const e = Math.min(s1, s + 1), [a, b] = [s, e].map(q => { const [x, z] = beside(q, k * (HALF + .02)); return [x, C.base(x, z), z, C.rampY(Math.max(s0 + .01, Math.min(s1 - .01, q)))]; }); if (a[3] + b[3] < .02) continue; side(a, b, k); }
   const o = new THREE.Mesh(p.geometry(), std({ vertexColors: true, side: THREE.DoubleSide })); o.castShadow = o.receiveShadow = true; group.add(o);
-  // Arrows painted on the way up.
-  const t = picture(256, 512, (c, w, h) => { c.fillStyle = COPPER; for (let i = 0; i < 3; i++) { const y = 40 + i * 155; c.beginPath(); c.moveTo(w / 2, y); c.lineTo(w - 20, y + 95); c.lineTo(w - 20, y + 140); c.lineTo(w / 2, y + 45); c.lineTo(20, y + 140); c.lineTo(20, y + 95); c.fill(); } });
-  const P = [], U = [], I = [], rows = 24; for (let r = 0; r <= rows; r++) for (const e of [1, -1]) { const s = from + 2 + (J.up - 3) * r / rows, [x, z] = beside(s, e * 2.6); P.push(x, C.roadY(s) + .03, z); U.push(e > 0 ? 0 : 1, r / rows); if (r < rows) { const k = r * 2; if (e > 0) I.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); } }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I); g.computeVertexNormals();
-  const m = new THREE.Mesh(g, std({ map: t, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })); m.receiveShadow = true; m.renderOrder = 1; group.add(m);
-  // An arch before the ramp.
+  // Paint on the road: arrows on the way up, or a stripe on the way up each bump.
+  const paint = (map, s0, s1, half, rows, tiles = 1) => {
+    const P = [], U = [], I = []; for (let r = 0; r <= rows; r++) for (const e of [1, -1]) { const s = s0 + (s1 - s0) * r / rows, [x, z] = beside(s, e * half); P.push(x, C.roadY(s) + .03, z); U.push(e > 0 ? 0 : tiles, r / rows); if (r < rows) { const k = r * 2; if (e > 0) I.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); } }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I); g.computeVertexNormals();
+    const m = new THREE.Mesh(g, std({ map, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })); m.receiveShadow = true; m.renderOrder = 1; group.add(m);
+  };
+  if (J.waves) { const t = picture(256, 64, (c, w, h) => { c.fillStyle = COPPER; for (let i = 0; i < 4; i++) { c.beginPath(); c.moveTo(i * 64, h); c.lineTo(i * 64 + 32, 0); c.lineTo(i * 64 + 64, 0); c.lineTo(i * 64 + 32, h); c.fill(); } }); t.wrapS = THREE.RepeatWrapping; for (let i = 0; i < J.waves; i++) paint(t, J.s + (i + .18) * J.long, J.s + (i + .27) * J.long, HALF - .6, 6, 6); }
+  else {   // the whole face of the ramp is painted, so it can be told from the road at speed: copper arrows on cream, and a striped lip
+    const face = picture(1024, 1024, (c, w, h) => { c.fillStyle = '#e9e0d3'; c.fillRect(0, 0, w, h); c.fillStyle = COPPER; for (let k = 0; k < 3; k++) for (let i = 0; i < 3; i++) { const x = (k + .5) * w / 3, y = 150 + i * 270, u = w / 6 - 24; c.beginPath(); c.moveTo(x, y); c.lineTo(x + u, y + 130); c.lineTo(x + u, y + 230); c.lineTo(x, y + 100); c.lineTo(x - u, y + 230); c.lineTo(x - u, y + 130); c.fill(); }
+      c.fillStyle = BLACK; c.fillRect(0, 0, w, 84); c.fillStyle = '#f4b52c'; for (let i = -1; i < 17; i++) { c.beginPath(); c.moveTo(i * 64, 84); c.lineTo(i * 64 + 50, 0); c.lineTo(i * 64 + 82, 0); c.lineTo(i * 64 + 32, 84); c.fill(); }
+      c.globalCompositeOperation = 'destination-out'; c.filter = 'blur(5px)'; for (const x of [.27, .36, .64, .73]) { c.fillStyle = 'rgba(0,0,0,.45)'; c.fillRect(x * w - 16, 0, 32, h); } });   // worn where the wheels go
+    paint(face, from + 1.5, J.s - .05, HALF - .1, 30);
+  }
+  if (!J.sign) return;
   const a = place(from - 16, 0), W = HALF + 2.6, q = new Pile(), grey = rgb(0x161414); for (const k of [-1, 1]) q.box(k * W - .3, k * W + .3, 0, 6.6, -.3, .3, grey); q.box(-W, W, 5, 6.6, -.25, .25, grey, { bottom: true }); add(a, q.geometry(), std({ vertexColors: true }));
-  const sign = picture(2048, 170, (c, w, h) => { c.fillStyle = BLACK; c.fillRect(0, 0, w, h); logoLine(c, w * .27, h / 2, h * .76, COPPER, CREAM); c.fillStyle = COPPER; c.font = '800 118px Saira, Arial Narrow, Arial, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('RAGANAS KATLS', w * .76, h / 2 + 6, w * .4); });
+  const sign = picture(2048, 170, (c, w, h) => { c.fillStyle = BLACK; c.fillRect(0, 0, w, h); logoLine(c, w * .27, h / 2, h * .76, COPPER, CREAM); c.fillStyle = COPPER; c.font = '800 118px Saira, Arial Narrow, Arial, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(J.sign, w * .76, h / 2 + 6, w * .4); });
   add(a, new THREE.PlaneGeometry(2 * W, 1.6), std({ map: sign, emissive: 0xffffff, emissiveMap: sign, emissiveIntensity: .2 }), 0, 5.8, -.27).rotation.y = Math.PI;
+}
+// The parked vans between two ramps, nose to tail across the road, and a striped board on the edge of the landing ramp.
+function vans(J, group, std) {
+  const H = J.roof, L = 2.55, side = new THREE.Shape([[-L, .42], [-L, H - .12], [-L + .12, H], [L - 1.55, H], [L - .85, 1.22], [L - .1, 1.0], [L, .85], [L, .42]].map(p => new THREE.Vector2(...p)));
+  const body = new THREE.ExtrudeGeometry(side, { depth: 1.62, bevelThickness: .06, bevelSize: .03, bevelSegments: 2 }).translate(0, 0, -.81), rest = new Pile(), glass = rgb(0x10161d), black = rgb(0x0b0b0c), steel = rgb(0x8b8f96);
+  const quad = pts => { for (const k of [-1, 1]) { const f = pts.map(([x, y]) => [x, y, k * .885]); if (k < 0) f.reverse(); rest.quad(...f, glass); } };
+  quad([[L - 2.55, 1.18], [L - .98, 1.18], [L - 1.62, H - .16], [L - 2.55, H - .16]]); quad([[-L + 1.35, 1.18], [L - 2.7, 1.18], [L - 2.7, H - .16], [-L + 1.35, H - .16]]);
+  rest.quad([L - .86, 1.26, .74], [L - .86, 1.26, -.74], [L - 1.52, H - .06, -.70], [L - 1.52, H - .06, .70], glass); rest.box(-L - .045, -L - .03, 1.15, H - .2, -.7, .7, glass);
+  for (const [x, c] of [[L + .035, rgb(0xfff2d8)], [-L - .04, rgb(0xa01410)]]) for (const z of [-.62, .62]) rest.box(x - .015, x + .015, x > 0 ? .78 : .85, x > 0 ? .92 : 1.12, z - .14, z + .14, c);
+  const wheel = new THREE.CylinderGeometry(.32, .32, .22, 18).rotateX(Math.PI / 2), hub = new THREE.CylinderGeometry(.18, .18, .24, 10).rotateX(Math.PI / 2); for (const x of [-L + .95, L - .9]) for (const z of [-.74, .74]) { rest.at(wheel, x, .32, z, black); rest.at(hub, x, .32, z, steel); }
+  const paints = [0xf4efe6, 0xcf734f, 0x1d3fae, 0x2b2d31, 0xb9bec6, 0x8e1d13, 0xe0b02c, 0x2f6b4f].map(c => new THREE.Color(c)), rows = Math.floor((J.gap - .6) / 2.4), M = new THREE.Matrix4(), list = [], R = rnd(46);
+  for (let r = 0; r < rows; r++) for (const d of [-5.5, 0, 5.5]) { const s = J.s + 1.7 + r * 2.4 + (R() - .5) * .12, [x, z] = beside(s, d + (R() - .5) * .25), [tx, tz] = dirAt(s); list.push([M.makeRotationY(Math.atan2(tx, tz) + (r % 2 ? 0 : Math.PI) + (R() - .5) * .03).setPosition(x, C.base(x, z), z).clone(), paints[Math.floor(R() * 8)]]); }
+  const A = new THREE.InstancedMesh(body, std({ color: 0xffffff, roughness: .32, metalness: .15 }), list.length), B = new THREE.InstancedMesh(rest.geometry(), std({ vertexColors: true, roughness: .35 }), list.length); list.forEach(([m, c], i) => { A.setMatrixAt(i, m); A.setColorAt(i, c); B.setMatrixAt(i, m); }); for (const o of [A, B]) { o.castShadow = o.receiveShadow = true; o.computeBoundingSphere(); group.add(o); }
+  const t = picture(1024, 128, (c, w, h) => { c.fillStyle = BLACK; c.fillRect(0, 0, w, h); c.fillStyle = COPPER; for (let i = -1; i < 9; i++) { c.beginPath(); c.moveTo(i * 128, h); c.lineTo(i * 128 + 96, 0); c.lineTo(i * 128 + 160, 0); c.lineTo(i * 128 + 64, h); c.fill(); } }), wall = std({ map: t });
+  for (const [s, y1, turn] of [[J.s + J.gap - 1.04, J.roof, Math.PI], [J.s + 1.06, J.h, 0]]) { const [x, z] = beside(s, 0), [tx, tz] = dirAt(s), o = new THREE.Mesh(new THREE.PlaneGeometry(2 * HALF, y1), wall); o.position.set(x, C.base(x, z) + y1 / 2, z); o.rotation.y = Math.atan2(tx, tz) + turn; o.receiveShadow = true; group.add(o); }
 }
 
 const woodsParts = {};
@@ -190,7 +213,7 @@ function woods(group) {
   const R = rnd(2024), parts = new Map(), CELL = 130;
   for (let i = 0, n = 0; i < (C.AREA ? 26000 : 9000) && n < (C.HILLS ? 850 : C.AREA ? 650 : 440); i++) {
     const x = (R() - .5) * (C.AREA ? 2 * C.AREA - 60 : 620), z = (R() - .5) * (C.AREA ? 2 * C.AREA - 120 : 540), l = locate(x, z), past = Math.abs(l.d) - C.edgeAt(l.s, l.d), size = 1.7 + R() * 1.4; if (past < 7 || C.outside(x, z) < 7) continue;
-    if (Math.abs(((l.s - START + LEN * 1.5) % LEN) - LEN / 2) < 85 && past < 34) continue;               // room for the pits and the grandstand
+    if (C.STANDS.some(s => Math.abs(((l.s - s + LEN * 1.5) % LEN) - LEN / 2) < (s === C.STANDS[0] ? 85 : 45)) && past < 34) continue;               // room for the pits and the grandstand
     if (texelNoise(x, z) < (C.HILLS ? .36 : past < 60 && Math.abs(x) < (C.AREA ? 260 : 190) && Math.abs(z) < (C.AREA ? 190 : 130) ? .56 : .40)) continue;
     const id = Math.floor(x / CELL) + ',' + Math.floor(z / CELL); if (!parts.has(id)) parts.set(id, []); parts.get(id).push([x, z, size, R() * 6.28]); n++;   // in squares, so those out of sight are not drawn
   }
@@ -212,6 +235,6 @@ return async function build(group) {
   const at = []; for (let i = 0, was = false; i < N; i++) { const now = Math.abs(C.BEND[i]) > 1 / 50; if (now && !was) for (let k = 0; k < 4; k++) at.push(beside(i * DS - 14 + k * 3.2, -Math.sign(C.BEND[i]) * (HALF + 1.9))); was = now; }
   const coneMesh = trafficCones(at.length); group.add(coneMesh);
   return { boxes, circles: [], cones: at.map(([x, z]) => ({ x, z, home: [x, z] })), coneMesh, lamps, groundY, bounds: C.BOUNDS, minimap, spawn: C.SPAWN,
-    dry: true, hills: C.HILLS, crowd: beside(START + 14, HALF + 12), under: C.under, outside: C.outside, track: C, mirrorNear: () => false, update(dt, x, z) { grass(x, z); } };
+    dry: true, hills: C.HILLS, crowds: C.STANDS.map(s => beside(s, HALF + 12)), under: C.under, outside: C.outside, track: C, mirrorNear: () => false, update(dt, x, z) { grass(x, z); } };
 }
 }

@@ -3,17 +3,26 @@
 import { clamp, lerp, sm, fbm } from './maths.js';
 import { trackLine } from './track-line.js';
 
-export function makePlan({ points: PTS, start: START, bounds, area = 0, terrain = null, jump = null, name = 'circuit' }) {
+export function makePlan({ points: PTS, start: START, bounds, area = 0, terrain = null, jump = null, jumps = jump ? [jump] : [], name = 'circuit', stands = [] }) {
 const HALF = 8.5, KERB = 1.25;                  // half the width of the asphalt, and how wide a kerb is
 const T = trackLine(PTS, 60, area);
 const { PATH, N, LEN, DS, wrap, pathAt, dirAt, beside, bendAt, locate } = T;
 
 // ---------- Hills and the jump ----------
 // `terrain(x, z)` is the height of the land; the road follows it, smoothed. Without it everything you drive on is flat.
-// `jump` is a wooden ramp as wide as the road: { s, up, down, h }, where `s` is the lip.
-const beyond = s => ((s - jump.s) % LEN + LEN * 1.5) % LEN - LEN / 2;       // metres past the lip
-const onRamp = (s, more = 0) => { if (!jump) return false; const q = beyond(s); return q > -jump.up - more && q < jump.down + more; };
-const rampY = s => { if (!onRamp(s)) return 0; const q = beyond(s); return q < 0 ? jump.h * (1 + q / jump.up) ** 1.45 : jump.h * (1 - sm(q, 0, jump.down)); };
+// `jumps` are as wide as the road. A ramp is { s, up, down, h }, where `s` is the lip. With `gap` there are vans behind the lip, `roof` high:
+// whoever flies too short drives over their roofs, and a landing ramp `land` long brings everybody down. { s, waves, long, h } is a row of bumps.
+const RAMPS = jumps.map(j => j.waves ? { ...j, from: 0, to: j.waves * j.long } : { ...j, from: -j.up, to: j.gap ? j.gap + j.land : j.down });
+const beyond = (j, s) => ((s - j.s) % LEN + LEN * 1.5) % LEN - LEN / 2;       // metres past the lip
+const jumpAt = (s, more = 0) => RAMPS.find(j => { const q = beyond(j, s); return q > j.from - more && q < j.to + more; });
+const onRamp = (s, more = 0) => !!jumpAt(s, more), inGap = s => { const j = jumpAt(s), q = j?.gap && beyond(j, s); return !!j?.gap && q > 0 && q < j.gap; };
+// Where a fast car is in the air and can neither brake nor steer.
+const inFlight = s => RAMPS.some(j => { const q = beyond(j, s); return !j.waves && q > 0 && q < (j.fly ?? 26); });
+const rampY = s => {
+  const j = jumpAt(s); if (!j) return 0; const q = beyond(j, s); if (j.waves) return j.h * (1 - Math.cos(q / j.long * Math.PI * 2)) / 2;
+  if (q < 0) return j.h * (1 + q / j.up) ** 1.45; if (!j.gap) return j.h * (1 - sm(q, 0, j.down));
+  return q < j.gap ? lerp(j.h, j.roof, Math.min(1, q / .6)) : j.roof * (1 - sm(q, j.gap, j.gap + j.land));
+};
 
 const smooth = (a, times, reach = 1) => { for (let r = 0; r < times; r++) a = a.map((v, i) => (a[wrap(i - reach)] + 2 * v + a[wrap(i + reach)]) / 4); return a; };
 const spread = (a, back, on) => a.map((_, i) => { let m = 0; for (let k = -on; k <= back; k++) m = Math.max(m, a[wrap(i + k)]); return m; });
@@ -38,7 +47,7 @@ const edge = (t, side) => {
   let e = t.map(v => HALF + 5 + 12 * v);
   // Where two parts of the track run close together the barrier must stay on its own side.
   e = e.map((v, i) => { while (v > HALF + 2.5 && Math.abs(locate(...beside(i * DS, side * (v + 1.2))).d) < v + .9) v -= .4; return v; });
-  if (jump) e = e.map((v, i) => onRamp(i * DS, 14) ? HALF + .8 : v);     // rails close to the ramp, so nobody hits it from the side
+  if (jumps.length) e = e.map((v, i) => onRamp(i * DS, 14) ? HALF + .8 : v);     // rails close to the ramp, so nobody hits it from the side
   for (let r = 0; r < 40; r++) e = e.map((v, i) => Math.min(v, (e[wrap(i - 1)] + 2 * v + e[wrap(i + 1)]) / 4));
   return e;
 };
@@ -52,7 +61,7 @@ const lineAt = s => at(LINE, s);
 // Metres outside the barrier; below zero is inside. The car can't go past it.
 const outside = (x, z) => { const { s, d } = locate(x, z); return Math.abs(d) - edgeAt(s, d) + .35; };
 function groundY(x, z) {
-  const l = locate(x, z), { s, d } = l, a = Math.abs(d); if (a <= HALF) return roadY(s);
+  const l = locate(x, z), { s, d } = l, a = Math.abs(d); if (a <= HALF || a < HALF + .9 && onRamp(s)) return roadY(s);
   if (a < HALF + KERB) return base(x, z, l) + kerbY(a - HALF) * kerbAt(s, d);
   return base(x, z, l) + land(x, z, a - edgeAt(s, d));
 }
@@ -72,5 +81,5 @@ function barrier(s, side, off = 0) {
   for (let r = 0; r < 6; r++) { const v = outside(x, z) - .35 - off, gx = (outside(x + .3, z) - outside(x - .3, z)) / .6, gz = (outside(x, z + .3) - outside(x, z - .3)) / .6, g = Math.max(.5, gx * gx + gz * gz); x -= clamp(v * gx / g, -1, 1); z -= clamp(v * gz / g, -1, 1); }
   return [x, z];
 }
-return { NAME: name, AREA: area, JUMP: jump, HILLS: !!terrain || !!jump, HALF, KERB, PATH, N, LEN, DS, wrap, pathAt, dirAt, beside, bendAt, locate, kerbAt, kerbY, edgeAt, gravelAt, lineAt, outside, groundY, base, roadY, rampY, onRamp, land, under, START, SPAWN, BOUNDS, barrier, BEND, KL, KR, EL, ER };
+return { NAME: name, AREA: area, RAMPS, STANDS: [START + 14, ...stands], HILLS: !!terrain || !!jumps.length, HALF, KERB, PATH, N, LEN, DS, wrap, pathAt, dirAt, beside, bendAt, locate, kerbAt, kerbY, edgeAt, gravelAt, lineAt, outside, groundY, base, roadY, rampY, onRamp, inGap, inFlight, land, under, START, SPAWN, BOUNDS, barrier, BEND, KL, KR, EL, ER };
 }
