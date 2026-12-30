@@ -10,7 +10,7 @@ const wrapped = a => Math.atan2(Math.sin(a), Math.cos(a)), short = v => Math.rou
 export function createTogether(game) {
   let room = null, state = 'off', since = 0, count = 0, race = null, seen = null, shown = '', drop = null;
   const others = new Map();                          // by connection id
-  let hits = 0, lastHit = null;
+  let hits = 0, lastHit = null, past = null, told = '';      // `past`: a finished race, still told to the others so their places stay right
   const myId = () => room?.peers?.().find(q => q.sameTab)?.peer ?? '~';
   const racing = () => !!race && !race.done;
 
@@ -52,11 +52,11 @@ export function createTogether(game) {
     if (!r) { state = 'off'; shown = ''; show('Could not connect. Open the game from its claude.ai link, sign in on both devices, and try again.'); return; }
     room = r; state = 'on'; since = SEND; const stop = r.onPeers(e => { if (state === 'on') hear(e.peers); }); drop = typeof stop === 'function' ? stop : null; send(); if (r.peers) hear(r.peers()); show();
   }
-  function leave() { state = 'off'; race = null; try { room?.presence({ g: null }); drop?.(); } catch { /* already gone */ } room = drop = null; for (const id of [...others.keys()]) lose(id); show(); }
+  function leave() { state = 'off'; cancel(); try { room?.presence({ g: null }); drop?.(); } catch { /* already gone */ } room = drop = null; for (const id of [...others.keys()]) lose(id); show(); }
   function send() {
     const w = game.where(); if (!w.map || !room) return;
     const left = race ? (race.go - performance.now()) / 1000 : 0;
-    const g = { map: w.map, car: w.car, seq: ++count, brake: w.brake ? 1 : 0, hit: lastHit, p: KEYS.map(k => short(w[k] || 0)), race: race ? { id: race.id, left: short(left), done: short(race.at), time: race.time } : null };
+    const g = { map: w.map, car: w.car, seq: ++count, brake: w.brake ? 1 : 0, hit: lastHit, p: KEYS.map(k => short(w[k] || 0)), race: race ? { id: race.id, left: short(left), done: short(race.at), time: race.time } : past };
     try { Promise.resolve(room.presence({ g })).catch(() => {}); } catch { /* the next one will do */ }
   }
 
@@ -65,22 +65,27 @@ export function createTogether(game) {
   function begin(id, left) {
     seen = id; race = { id, go: performance.now() + left * 1000, map: game.where().map, laps: 0, crossed: false, at: -1, time: null, done: false, told: 99 };
     // The starting places go by connection id, so both devices agree on them.
-    const mine = myId(), order = [...others].filter(([, o]) => o.g.map === race.map).map(([k]) => k).concat(mine).sort(); game.line(order.indexOf(mine)); $('duo').hidden = true; $('duo-btn').setAttribute('aria-expanded', 'false'); show();
+    const mine = myId(), order = [...others].filter(([, o]) => o.g.map === race.map).map(([k]) => k).concat(mine).sort(); game.line(order.indexOf(mine)); show();
   }
-  function start() { if (state !== 'on' || racing() || !near().length || !game.where().track) return; begin(Math.random().toString(36).slice(2, 12), WAIT); send(); }
-  const cancel = () => { if (race) { race = null; $('race').hidden = $('count').hidden = true; show(); } };
+  function start() { if (state !== 'on' || racing() || !near().length || !game.where().track) return false; begin(Math.random().toString(36).slice(2, 12), WAIT); send(); return true; }
+  const cancel = () => { if (race) { past = race.done ? { id: race.id, left: -99, done: LAPS, time: race.time } : null; race = null; told = ''; $('race').hidden = $('count').hidden = true; show(); } };
   function place() { const all = near().filter(o => o.g.race?.id === race.id).map(o => o.g.race); return all.filter(q => race.time !== null ? q.time !== null && q.time < race.time : q.time !== null || q.done > race.at).length; }
   function lap(event) {                              // from the lap clock: 'start', 'lap' or 'best'
     if (!racing() || !event || performance.now() < race.go) return;
     if (event === 'start') { race.crossed = true; return; } race.crossed = true; race.laps++;
-    if (race.laps >= LAPS) { race.time = short((performance.now() - race.go) / 1000); race.at = LAPS; race.done = true; send(); const n = place(); game.note(`${n ? `You finished ${PLACES[n]}` : 'You win!'} ${game.clock(race.time)}`, 8000); show(); }
+    if (race.laps >= LAPS) { race.time = short((performance.now() - race.go) / 1000); race.at = LAPS; race.done = true; send(); told = ''; results(); show(); }
+  }
+  // The result, again whenever the other player gets to the finish.
+  function results() {
+    const facts = [['You', game.clock(race.time), true], ...near().filter(o => o.g.race?.id === race.id).map(o => [others.size > 1 ? game.cars[o.g.car].name : 'The other player', o.g.race.time === null ? 'still driving' : game.clock(o.g.race.time)])], key = JSON.stringify([place(), facts]);
+    if (key !== told) { told = key; game.raced(place() + 1, race.time, facts); }
   }
   function tick() {
-    if (!race) { $('race').hidden = $('count').hidden = true; return; }
+    if (!race) return;
     if (game.where().map !== race.map) return cancel();
     const left = (race.go - performance.now()) / 1000, n = Math.ceil(left);
     $('count').hidden = left < -1; $('count').textContent = left > 0 ? String(n) : 'Go!'; if (n !== race.told && n >= 0 && n <= 3) { race.told = n; game.beep(n === 0); }
-    if (!race.done) race.at = race.crossed ? race.laps + Math.min(.999, game.where().part) : Math.min(0, game.where().part - 1);
+    if (race.done) results(); else race.at = race.crossed ? race.laps + Math.min(.999, game.where().part) : Math.min(0, game.where().part - 1);
     $('race').hidden = false; const text = race.done ? `Finished ${PLACES[place()]}` : `Lap ${Math.min(LAPS, race.laps + 1)} of ${LAPS}, ${PLACES[place()]}`; if ($('race').textContent !== text) $('race').textContent = text;
   }
 
@@ -114,7 +119,7 @@ export function createTogether(game) {
     $('duo-race').hidden = !(state === 'on' && n && w.track && !racing()); $('duo-go').hidden = !away; if (away) { $('duo-go').textContent = `Go to ${game.maps[away.g.map].name}`; $('duo-go').dataset.to = away.g.map; }
   }
   $('duo-join').addEventListener('click', e => { state === 'on' ? leave() : join(); e.currentTarget.blur(); });
-  $('duo-race').addEventListener('click', e => { start(); e.currentTarget.blur(); $('duo').hidden = true; $('duo-btn').setAttribute('aria-expanded', 'false'); });
+  $('duo-race').addEventListener('click', e => { start(); e.currentTarget.blur(); });
   $('duo-go').addEventListener('click', e => { game.go(e.currentTarget.dataset.to); e.currentTarget.blur(); });
   addEventListener('pagehide', () => { try { room?.presence({ g: null }); } catch { /* closing anyway */ } });
   show();

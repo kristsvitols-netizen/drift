@@ -2,7 +2,7 @@
 // Twelve techniques, each with a live switch in `words`.
 import * as THREE from 'three';
 import { surfaceUniforms as S, noiseTex } from './surfaces.js';
-import { SUN, SUN_GLSL, HORIZON } from './sky.js';
+import { SUN, SUN_GLSL, HORIZON, skyUniforms, setMood } from './sky.js';
 import { particleUniforms } from './effects.js';
 
 // Haze takes the colour of the sky behind it. Patched here, before any material is compiled.
@@ -37,15 +37,19 @@ export function createGraphics(renderer, scene, camera, { sky, lamps = [] }) {
   const heads = [-1, 1].map(() => { const l = new THREE.SpotLight(0xfff0d8, 0, 70, 0.46, 0.75, 1.7); scene.add(l, l.target); return l; });
   const pmrem = new THREE.PMREMGenerator(renderer), envScene = new THREE.Scene(), envSky = sky.clone(); envSky.material = sky.material.clone(); envSky.material.uniforms.noiseTex.value = noiseTex; envScene.add(envSky);
   const bake = plain => { envSky.material.uniforms.disc.value = 0.1; envSky.material.uniforms.plain.value = plain; return pmrem.fromScene(envScene, 0, 0.1, 10).texture; };
-  const envs = [bake(0), bake(1)]; pmrem.dispose();
+  let light = setMood('sunset'), skyOn = true, mood = ''; const envs = new Map([['plain', bake(1)]]);      // the light each sky throws on things, made when first needed
   scene.fog = new THREE.FogExp2(0xffffff, 0.0024);
   const sunDir = new THREE.Vector3(), sunColor = new THREE.Color();
   function setSky(on) {
-    sky.material.uniforms.plain.value = on ? 0 : 1; scene.environment = envs[on ? 0 : 1]; scene.environmentIntensity = on ? 0.95 : 0.6;
-    scene.fog.density = on ? 0.0017 : 0;
-    sunDir.copy(on ? SUN : new THREE.Vector3(0.25, 1, 0.2).normalize()); sun.color.set(on ? 0xff9a55 : 0xffffff); sun.intensity = on ? 4.6 : 2; sunColor.copy(sun.color);
-    hemi.color.set(on ? 0x8c93d8 : 0xffffff); hemi.groundColor.set(on ? 0x4d3b3a : 0x888888); hemi.intensity = on ? 0.55 : 1;
+    skyOn = on; const L = light;
+    sky.material.uniforms.plain.value = on ? 0 : 1; scene.environment = envs.get(on ? mood : 'plain'); scene.environmentIntensity = on ? L.env : 0.6;
+    scene.fog.density = on ? L.haze : 0;
+    sunDir.copy(on ? SUN : new THREE.Vector3(0.25, 1, 0.2).normalize()); sun.color.set(on ? L.sun : 0xffffff); sun.intensity = on ? L.power : 2; sunColor.copy(sun.color).multiplyScalar(L.power / 4.6 * L.shafts);
+    hemi.color.set(on ? L.hemi[0] : 0xffffff); hemi.groundColor.set(on ? L.hemi[1] : 0x888888); hemi.intensity = on ? L.hemi[2] : 1;
+    const g = gradePass.uniforms; g.exposure.value = on ? L.expose : 1; g.lowTint.value.fromArray(L.shadows); g.highTint.value.fromArray(L.lights);
   }
+  // Each map has its own time of day.
+  function useMood(name) { if (name === mood) return; light = setMood(mood = name); if (!envs.has(name)) envs.set(name, bake(0)); setSky(skyOn); }
 
   // ---------- Pictures to draw into ----------
   const rt = (o = {}) => new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false, ...o });
@@ -58,13 +62,15 @@ export function createGraphics(renderer, scene, camera, { sky, lamps = [] }) {
   // ---------- Passes ----------
   const depth = u(main.depthTexture), proj = u(new THREE.Matrix4()), projInv = u(new THREE.Matrix4()), camInv = u(new THREE.Matrix4()), eye = u(new THREE.Vector3());
   const vpInv = u(new THREE.Matrix4()), carInv = u(new THREE.Matrix4()), vpOld = u(new THREE.Matrix4()), carOld = u(new THREE.Matrix4()), time = u(0);
-  const IN_CAR = 'bool inCar(vec3 p){ return abs(p.x) < 1.0 && p.y > .05 && p.y < 1.5 && p.z > -2.32 && p.z < 2.12; }';
+  const carBox = u(new THREE.Vector4(1, 1.5, -2.32, 2.12)), IN_CAR = 'uniform vec4 carBox; bool inCar(vec3 p){ return abs(p.x) < carBox.x && p.y > .05 && p.y < carBox.y && p.z > carBox.z && p.z < carBox.w; }';
   const LIN = `uniform mat4 projInv; float dist(float z){ vec4 p = projInv * vec4(0., 0., z * 2. - 1., 1.); return -p.z / p.w; }`;
   const aoPass = pass({ depth, proj, projInv }, `uniform sampler2D depth; uniform mat4 proj, projInv;
-    vec3 at(vec2 uv){ return unproject(uv, texture2D(depth, uv).x, projInv); }
-    void main(){ float z = texture2D(depth, uv0).x; vec3 p = unproject(uv0, z, projInv); if (z > .99999 || p.z < -85.) { gl_FragColor = vec4(1.); return; }
+    // A half-size pixel lies exactly between two depth pixels. Always the same one is read, or rounding makes whole rows dark.
+    vec2 snap(vec2 uv){ vec2 s = vec2(textureSize(depth, 0)); return (floor(uv * s + .25) + .5) / s; }
+    vec3 at(vec2 uv){ uv = snap(uv); return unproject(uv, texture2D(depth, uv).x, projInv); }
+    void main(){ vec2 here = snap(uv0); float z = texture2D(depth, here).x; vec3 p = unproject(here, z, projInv); if (z > .99999 || p.z < -85.) { gl_FragColor = vec4(1.); return; }
       vec2 t = 1. / vec2(textureSize(depth, 0));
-      vec3 r = at(uv0 + vec2(t.x, 0.)) - p, l = p - at(uv0 - vec2(t.x, 0.)), a = at(uv0 + vec2(0., t.y)) - p, b = p - at(uv0 - vec2(0., t.y));
+      vec3 r = at(here + vec2(t.x, 0.)) - p, l = p - at(here - vec2(t.x, 0.)), a = at(here + vec2(0., t.y)) - p, b = p - at(here - vec2(0., t.y));
       vec3 n = normalize(cross(abs(r.z) < abs(l.z) ? r : l, abs(a.z) < abs(b.z) ? a : b)); if (dot(n, p) > 0.) n = -n;
       float R = 1.4, spin = ign(gl_FragCoord.xy) * 6.283, sum = 0.; vec2 rad = min(R * vec2(proj[0][0], proj[1][1]) * .5 / -p.z, vec2(.22));
       for (int i = 0; i < 14; i++) { float f = (float(i) + .5) / 14.; float a2 = spin + float(i) * 2.39996; vec2 q = uv0 + vec2(cos(a2), sin(a2)) * f * f * rad; if (q.x < 0. || q.y < 0. || q.x > 1. || q.y > 1.) continue;
@@ -87,7 +93,7 @@ export function createGraphics(renderer, scene, camera, { sky, lamps = [] }) {
         for (int k = 0; k < 8; k++) { vec3 v = lampPos[k].xyz - p; float d2 = dot(v, v), c = v.y / sqrt(d2); light += lampPos[k].w * .022 * lampColor * smoothstep(.62, .95, c) / (.4 + d2 * .06); }
         sum += light * thick * dt; }
       sum *= .0165; gl_FragColor = vec4(sum / (1. + .8 * max(sum.r, max(sum.g, sum.b))), 1.); }`);
-  const joinPass = pass({ map: u(main.texture), ao: u(aoA.texture), vol: u(volA.texture), depth, vpInv, projInv, carInv, wAo: u(1), wVol: u(1) }, `uniform sampler2D map, ao, vol, depth; uniform mat4 vpInv, carInv; uniform float wAo, wVol; uniform mat4 projInv; ${IN_CAR}
+  const joinPass = pass({ map: u(main.texture), ao: u(aoA.texture), vol: u(volA.texture), depth, vpInv, projInv, carInv, carBox, wAo: u(1), wVol: u(1) }, `uniform sampler2D map, ao, vol, depth; uniform mat4 vpInv, carInv; uniform float wAo, wVol; uniform mat4 projInv; ${IN_CAR}
     float deep(vec2 uv){ return -unproject(uv, texture2D(depth, uv).x, projInv).z; }
     void main(){ vec3 c = min(texture2D(map, uv0).rgb, vec3(60.)); float z = texture2D(depth, uv0).x; vec3 l = (carInv * vec4(unproject(uv0, z, vpInv), 1.)).xyz;
       c *= mix(1., texture2D(ao, uv0).r, wAo * .92);
@@ -113,13 +119,13 @@ export function createGraphics(renderer, scene, camera, { sky, lamps = [] }) {
     void main(){ gl_FragColor = vec4(g(vec2(0.)) * .25 + (g(vec2(1.5)) + g(vec2(-1.5)) + g(vec2(1.5, -1.5)) + g(vec2(-1.5, 1.5))) * .1875, 1.); }`);
   const upPass = pass({ map: u(null), base: u(null), px: u(new THREE.Vector2()) }, `uniform sampler2D map, base; uniform vec2 px;
     void main(){ vec3 s = vec3(0.); for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) s += texture2D(map, uv0 + vec2(x, y) * px).rgb * (x == 0 ? 2. : 1.) * (y == 0 ? 2. : 1.) / 16.; gl_FragColor = vec4(texture2D(base, uv0).rgb + s * .85, 1.); }`);
-  const gradePass = pass({ map: u(null), bloom: u(up[0].texture), film: u(1), time, exposure: u(1) }, `uniform sampler2D map, bloom; uniform float film, time, exposure;
+  const gradePass = pass({ map: u(null), bloom: u(up[0].texture), film: u(1), time, exposure: u(1), lowTint: u(new THREE.Vector3()), highTint: u(new THREE.Vector3(1, 1, 1)) }, `uniform sampler2D map, bloom; uniform float film, time, exposure; uniform vec3 lowTint, highTint;
     vec3 srgb(vec3 c){ return mix(c * 12.92, 1.055 * pow(max(c, vec3(1e-5)), vec3(1. / 2.4)) - .055, step(.0031308, c)); }
     void main(){ vec2 d = uv0 - .5; float r2 = dot(d, d); vec3 c = texture2D(map, uv0).rgb;
       if (film > .5) { c.r = texture2D(map, uv0 - d * r2 * .007).r; c.b = texture2D(map, uv0 + d * r2 * .007).b;
         c = (c + texture2D(bloom, uv0).rgb * .11) * exposure * .64; c = clamp(c * (2.51 * c + .03) / (c * (2.43 * c + .59) + .14), 0., 1.);
         float l = dot(c, vec3(.2126, .7152, .0722)); c = mix(vec3(l), c, 1.14);
-        c += (vec3(-.006, .003, .020)) * (1. - smoothstep(0., .30, l)); c *= mix(vec3(1.), vec3(1.045, 1., .93), smoothstep(.25, .8, l));
+        c += lowTint * (1. - smoothstep(0., .30, l)); c *= mix(vec3(1.), highTint, smoothstep(.25, .8, l));
         c *= 1. - .85 * r2 * smoothstep(.1, .7, r2 + .15); }
       c = srgb(clamp(c, 0., 1.));
       if (film > .5) c += (fract(sin(dot(gl_FragCoord.xy + fract(time * 7.13) * 311., vec2(12.9898, 78.233))) * 43758.5453) - .5) * .024;
@@ -140,7 +146,7 @@ export function createGraphics(renderer, scene, camera, { sky, lamps = [] }) {
     ['Planar reflection', v => { S.wMirror.value = v; }], ['Light through smoke', v => { particleUniforms.through.value = v; }], ['Particles', v => { particleUniforms.show.value = v; }],
     ['Volumetric light', v => { joinPass.uniforms.wVol.value = v; }], ['Motion blur', () => {}], ['Color grade', v => { gradePass.uniforms.film.value = v; }],
   ].map(([name, apply], i) => ({ name, on: true, set(v) { this.on = on[i + 1] = !!v; apply(v ? 1 : 0); } }));
-  words.forEach((w, i) => w.set(i !== 10 || !calm));
+  useMood('sunset'); words.forEach((w, i) => w.set(i !== 10 || !calm));
 
   // ---------- Size and automatic quality ----------
   let W = 4, H = 4, w = 4, h = 4;
@@ -176,7 +182,7 @@ export function createGraphics(renderer, scene, camera, { sky, lamps = [] }) {
   }
   function lampsNear(x, z) {
     const near = lamps.map(l => [Math.hypot(l.x - x, l.z - z), l]).sort((a, b) => a[0] - b[0]).slice(0, 9), edge = near[8]?.[0] ?? 90;
-    S.lampPos.value.forEach((v, i) => { const n = near[i]; if (!n) return v.set(0, 9, 0, 0); v.set(n[1].x, n[1].y ?? 9, n[1].z, 95 * Math.min(1, Math.max(0, (Math.min(edge, 90) - n[0]) / 12))); });
+    S.lampPos.value.forEach((v, i) => { const n = near[i]; if (!n) return v.set(0, 9, 0, 0); v.set(n[1].x, n[1].y ?? 9, n[1].z, 95 * light.lamps * Math.min(1, Math.max(0, (Math.min(edge, 90) - n[0]) / 12))); });
   }
   function drawMirror() {
     if (tick % 90 === 0 || stale) { stale = false; hidden = []; scene.traverse(o => { if (o.userData.ground) hidden.push(o); }); }
@@ -186,11 +192,11 @@ export function createGraphics(renderer, scene, camera, { sky, lamps = [] }) {
     const was = hidden.map(o => o.visible); hidden.forEach(o => { o.visible = false; });
     renderer.setRenderTarget(mirror); renderer.render(scene, eyeCam); hidden.forEach((o, i) => { o.visible = was[i]; });
   }
-  function render(dt, { car, carObject, lights = 1, mirrored = true, onMirror = null }) {
+  function render(dt, { car, carObject, box = null, lights = 1, mirrored = true, onMirror = null }) {
     renderer.getSize(size); if (w === 4 && h === 4) resize(size.x, size.y);
-    watch(); time.value = (time.value + dt) % 100;
+    watch(); time.value = (time.value + dt) % 100; skyUniforms.skyTime.value = (skyUniforms.skyTime.value + dt) % 3600;
     camera.updateMatrixWorld(); carObject.updateMatrixWorld();
-    const level = Number(lights), x = carObject.position.x, z = carObject.position.z;
+    const level = Number(lights) * light.beams, x = carObject.position.x, z = carObject.position.z;
     S.carPose.value.set(x, z, Math.sin(car.h), Math.cos(car.h)); followSun(x, z); lampsNear(x, z);
     heads.forEach((l, i) => { const [lx, ly, lz] = carObject.userData.lamps ?? [0.62, 0.64, 2.12], sx = i ? lx : -lx; l.position.set(sx, ly, lz).applyMatrix4(carObject.matrixWorld); l.target.position.set(sx * 1.25, -0.25, 14).applyMatrix4(carObject.matrixWorld); l.intensity = 210 * level; headPos.value[i].copy(l.position); });
     headDir.value.set(0, -0.045, 1).transformDirection(carObject.matrixWorld); headOn.value = level;
@@ -200,6 +206,7 @@ export function createGraphics(renderer, scene, camera, { sky, lamps = [] }) {
 
     proj.value.copy(camera.projectionMatrix); projInv.value.copy(camera.projectionMatrixInverse); camInv.value.copy(camera.matrixWorld); eye.value.copy(camera.position);
     vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); vpInv.value.copy(vp).invert(); carInv.value.copy(carObject.matrixWorld).invert();
+    if (box) carBox.value.fromArray(box);
     const hw = aoA.width, hh = aoA.height;
     if (on[4]) { run(aoPass, aoA); blur(aoA, aoB, hw, hh); }
     if (on[10] && sun.shadow.map) { volPass.uniforms.shadow.value = sun.shadow.map.depthTexture; volPass.uniforms.sunOn.value = on[5] ? 1 : 0; run(volPass, volA); blur(volA, volB, volA.width, volA.height); }
@@ -214,5 +221,5 @@ export function createGraphics(renderer, scene, camera, { sky, lamps = [] }) {
     }
     gradePass.uniforms.map.value = last.texture; run(gradePass, null);
   }
-  return { render, resize, words, sun, quality, refresh() { stale = true; } };
+  return { render, resize, words, sun, quality, useMood, get mood() { return mood; }, refresh() { stale = true; } };
 }

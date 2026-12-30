@@ -86,7 +86,7 @@ function land(group) {
     vec3 pebble = vec3(.40, .315, .215) * mix(1., (.75 + .4 * mid.g) * (.45 + .95 * stone.a) , wNoise); float rake = sin(pl.r * 9. + mid.r * 3.) * near; pebble *= 1. + .10 * rake * wNormal;
     diffuseColor.rgb *= mix(grass, pebble, gravel);`, `
     { vec2 e = mix((sm1.rg - .5) * 1.7 + (texture2D(noiseTex, w / .53).rg - .5) * 1.6 * near, (stone.rg * 2. - 1.) * 1.3 * near + vec2((sm1.r - .5) * .5), gravel) * wNormal; vec3 g = normalize(vWN), n = normalize(g + vec3(e.x, 0., e.y)); normal = normalize((viewMatrix * vec4(n, 0.)).xyz); }`, 'roughnessFactor = .95;', `
-    { vec3 toEye = normalize(cameraPosition - vW); outgoingLight += (1. - gravel) * diffuseColor.rgb * vec3(1.5, .95, .35) * pow(max(dot(-toEye, normalize(vec3(.9447, .2079, .2531))), 0.), 4.) * .9; outgoingLight += lampLight(vW) * diffuseColor.rgb; }`,
+    { vec3 toEye = normalize(cameraPosition - vW); outgoingLight += (1. - gravel) * diffuseColor.rgb * vec3(1.5, .95, .35) * skyWarm * pow(max(dot(-toEye, skySun), 0.), 4.) * .9; outgoingLight += lampLight(vW) * diffuseColor.rgb; }`,
     { uniforms: { planTex: { value: plan() } }, fragHead: '\nuniform sampler2D planTex;' });
   const S = C.HILLS ? 3.5 : 5, NX = C.AREA ? Math.round(2 * (C.AREA + 20) / S) + 1 : 151, NZ = C.AREA ? NX : 137, P = new Float32Array(NX * NZ * 3), I = [];
   for (let j = 0, k = 0; j < NZ; j++) for (let i = 0; i < NX; i++, k++) { const x = (i - (NX - 1) / 2) * S, z = (j - (NZ - 1) / 2) * S, l = locate(x, z); P.set([x, C.base(x, z, l) + C.land(x, z, Math.abs(l.d) - C.edgeAt(l.s, l.d)) - .012, z], k * 3); if (i < NX - 1 && j < NZ - 1) I.push(k, k + NX, k + 1, k + 1, k + NX, k + NX + 1); }

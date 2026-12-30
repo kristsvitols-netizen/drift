@@ -1,0 +1,140 @@
+// How a session goes: choose a car, a map and a mode, drive, see how it went, go again. Also counts the points for sliding.
+import INFO from './maps-info.js';
+
+const $ = id => document.getElementById(id), clamp = (x, a, b) => Math.min(b, Math.max(a, x)), num = n => Math.round(n).toLocaleString('en-US').replace(/,/g, ' ');
+const MEDALS = ['', 'bronze', 'silver', 'gold'], RUN = 90;
+// The colours of each map's card: sky above, sky at the horizon, ground.
+const LOOKS = { city: ['#4b3a68', '#e08a5c', '#3a2b3f'], forest: ['#4a78bd', '#c6d8ee', '#8fa6c4'], lake: ['#0c1b3c', '#1f9d7c', '#23386b'], circuit: ['#3f7fd0', '#a9cdf0', '#5b7a45'], ring: ['#7a4a72', '#ffab5e', '#5a4a2c'], cauldron: ['#7d93a3', '#e3d6b4', '#5f7156'] };
+const CITY = { path: 'M38 8H112M38 24H112M38 40H112M44 3V45M64 3V45M86 3V45M106 3V45', start: '' };
+const MODES = {
+  free: { name: 'Free drive', about: () => 'No clock and no end. Slide, explore, learn the map.' },
+  laps: { name: 'Lap run', about: (id, F) => id === 'city' ? 'The city has no lap. Choose another map for a lap run.' : `${F.laps(id)} laps, and your best one counts. Gold: ${F.clock(F.targets(id)[2])} or faster.` },
+  drift: { name: 'Drift run', about: (id, F) => `${RUN} seconds to slide for points. Gold: ${num(F.prizes(id)[2])}.` },
+};
+
+// game: { cars, maps, clock, note, sound, useMap, useCar, begin(hold), leave(), menuView(), together, carId, mapId }
+export function createFlow(game) {
+  let screen = 'menu', mode = 'free', round = null, wantGo = false;
+  const store = (k, v) => { try { if (v === undefined) return JSON.parse(localStorage.getItem(k)); localStorage.setItem(k, JSON.stringify(v)); } catch { return null; } };
+  if (Object.hasOwn(MODES, store('drift-mode') ?? '')) mode = store('drift-mode');
+  const key = (id, car = game.carId) => car === 'e46' ? id : `${id}-${car}`;
+  const bestLap = id => { const b = store('drift-best-' + key(id)); return b?.time > 20 ? b.time : null; }, bestRun = id => { const v = store('drift-run-' + key(id)); return Number.isFinite(v) && v > 0 ? v : null; };
+  const F = {
+    clock: game.clock, laps: id => INFO[id]?.ideal < 85 ? 3 : 2,
+    // Bronze, silver and gold: lap times to beat, and points to reach. The front-wheel-drive van is slower and slides less.
+    targets: id => [1.42, 1.22, 1.09].map(k => Math.ceil(INFO[id].ideal * k * (game.carId === 'e46' ? 1 : 1.07) * 2) / 2),
+    prizes: id => { const slick = id === 'forest' || id === 'lake'; return game.carId === 'e46' ? slick ? [8000, 25000, 60000] : [5000, 15000, 35000] : slick ? [2500, 7000, 15000] : [1500, 4000, 9000]; },
+  };
+  const medalFor = (id, m, v) => v === null ? 0 : m === 'laps' ? F.targets(id).filter(t => v <= t).length : F.prizes(id).filter(p => v >= p).length;
+
+  // ---------- Screens ----------
+  const SIDES = ['tune', 'duo', 'help'];
+  function side(id) { for (const s of SIDES) $(s).hidden = s !== id; if (id === 'duo') game.together().show(); if (id) $(id).querySelector('[data-close]').focus({ preventScroll: true }); }
+  const openSide = () => SIDES.find(s => !$(s).hidden) ?? null;
+  function show(name) {
+    screen = name; document.body.dataset.screen = name; for (const s of ['menu', 'pause', 'result']) $(s).hidden = s !== name; $('hud').hidden = name === 'menu'; side(null);
+    if (name === 'menu') { cards(); $('go').focus({ preventScroll: true }); } if (name === 'pause') $('resume').focus({ preventScroll: true }); if (name === 'result') $('again').focus({ preventScroll: true }); if (name === 'drive') $('view').focus({ preventScroll: true });
+  }
+
+  // ---------- The start screen ----------
+  $('cars').innerHTML = Object.entries(game.cars).map(([id, c]) => `<button data-car="${id}">${c.name}</button>`).join('');
+  $('modes').innerHTML = Object.entries(MODES).map(([id, m]) => `<button data-mode="${id}">${m.name}</button>`).join('');
+  $('maps').innerHTML = Object.entries(game.maps).map(([id, m]) => { const o = INFO[id] ?? CITY, [a, b, c] = LOOKS[id], w = INFO[id] ? 5 : 4; return `<button data-map="${id}" style="--sky1:${a};--sky2:${b};--land:${c}"><svg viewBox="0 0 120 72" aria-hidden="true"><path d="${o.path}" stroke="#1c1424" stroke-width="${w + 4}"/><path d="${o.path}" stroke="#fff6ee" stroke-width="${w}"/><path d="${o.start}" stroke="#ff5a3c" stroke-width="4"/></svg><span>${m.name}</span><small></small></button>`; }).join('');
+  function cards() {
+    if (mode === 'laps' && game.mapId === 'city') $('go').disabled = true; else $('go').disabled = false;
+    for (const b of document.querySelectorAll('[data-car]')) b.setAttribute('aria-pressed', String(b.dataset.car === game.carId));
+    for (const b of document.querySelectorAll('[data-mode]')) b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
+    for (const b of document.querySelectorAll('[data-map]')) {
+      const id = b.dataset.map, t = b.lastElementChild; b.setAttribute('aria-pressed', String(id === game.mapId)); t.textContent = '';
+      const m = mode === 'drift' || id === 'city' ? 'drift' : 'laps', v = m === 'laps' ? bestLap(id) : bestRun(id), got = medalFor(id, m, v); if (got) { const d = document.createElement('span'); d.className = 'medal'; d.dataset.m = got; d.title = MEDALS[got]; t.append(d); }
+      t.append(v === null ? INFO[id] ? `${INFO[id].km.toFixed(1)} km` : 'Open' : m === 'laps' ? game.clock(v) : num(v));
+    }
+    if (game.mapId) $('about').textContent = MODES[mode].about(game.mapId, F);
+  }
+  function setMode(m) { mode = m; store('drift-mode', m); cards(); }
+  $('cars').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { game.useCar(b.dataset.car); cards(); } });
+  $('modes').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setMode(b.dataset.mode); });
+  $('maps').addEventListener('click', async e => { const b = e.target.closest('button'); if (b) { await game.useMap(b.dataset.map); cards(); } });
+
+  // ---------- A round ----------
+  // `hold` counts 3, 2, 1 with the car on the line. Free driving starts at once.
+  function begin() {
+    if (!game.mapId || game.busy) { wantGo = true; return; } wantGo = false; if (mode === 'laps' && game.mapId === 'city') return;
+    const hold = mode === 'free' ? 0 : 3; round = { mode, hold, told: 9, laps: [], left: RUN, over: false, was: mode === 'laps' ? bestLap(game.mapId) : bestRun(game.mapId), top: 0, clean: true }; clearSlide(); total = 0; document.body.classList.toggle('hold', hold > 0);
+    show('drive'); game.begin(); $('run').hidden = !(mode === 'drift' || mode === 'free' && game.mapId === 'city'); $('lap').hidden = !$('run').hidden || game.mapId === 'city'; $('count').hidden = true; $('race').hidden = true; tell();
+  }
+  function drive() { if (screen === 'menu') { mode = 'free'; begin(); } else show('drive'); }       // straight to driving, also for two players
+  function menu() { round = null; clearSlide(); $('count').hidden = $('race').hidden = true; game.leave(); show('menu'); }
+  function pause() { if (screen === 'drive' && !round?.over) { $('pause-title').textContent = game.together().state === 'on' ? 'Menu' : 'Paused'; $('again-p').hidden = !!game.together().racing; show('pause'); } else if (screen === 'pause') show('drive'); }
+  async function next() { const ids = Object.keys(game.maps).filter(id => mode !== 'laps' || id !== 'city'), to = ids[(ids.indexOf(game.mapId) + 1) % ids.length]; await game.useMap(to); begin(); }
+  function finish(title, big, medal, words, facts) {
+    $('res-title').textContent = title; $('big').textContent = big; $('res-medal').hidden = !medal; $('res-medal').dataset.m = medal; $('res-text').textContent = words;
+    $('facts').replaceChildren(...facts.map(([a, b, top]) => { const li = document.createElement('li'); if (top) li.className = 'top'; for (const t of [a, b]) { const s = document.createElement('span'); s.textContent = t; li.append(s); } return li; }));
+    $('again').textContent = 'Go again'; $('next').hidden = false; $('race').hidden = $('count').hidden = true; if (round) round.over = true; show('result');
+  }
+  const goal = (id, m, got) => got === 3 ? 'Gold. There is nothing higher.' : `${got ? `${MEDALS[got][0].toUpperCase()}${MEDALS[got].slice(1)}. ` : ''}Next: ${MEDALS[got + 1]} at ${m === 'laps' ? game.clock(F.targets(id)[got]) : num(F.prizes(id)[got])}.`;
+  function endLaps() {
+    const id = game.mapId, best = Math.min(...round.laps), got = medalFor(id, 'laps', best), record = round.was === null || best < round.was;
+    game.sound()?.lap(true); finish(record ? 'New best lap' : 'Run finished', game.clock(best), got, goal(id, 'laps', got), [...round.laps.map((t, i) => [`Lap ${i + 1}`, game.clock(t), t === best]), ...(record && round.was === null ? [] : [['Your best before', game.clock(round.was)]])]);
+  }
+  function endDrift() {
+    bank(); const id = game.mapId, got = medalFor(id, 'drift', total), record = total > 0 && (round.was === null || total > round.was); if (record) store('drift-run-' + key(id), Math.round(total));
+    game.sound()?.lap(record); finish(record ? 'New best run' : "Time's up", num(total), got, goal(id, 'drift', got), [['Best slide', num(round.top)], ...(round.was === null ? [] : [['Your best before', num(round.was)]])]);
+  }
+  // From the lap clock: 'start', 'lap' or 'best'. True when the round has dealt with it.
+  function lap(event, time) {
+    if (!round || round.mode !== 'laps' || round.over || !event) return false; const n = F.laps(game.mapId);
+    if (event === 'start') { if (!round.laps.length) game.note(`Lap 1 of ${n}`, 2200); return true; }
+    round.laps.push(time); game.sound()?.lap(event === 'best');
+    if (round.laps.length >= n) endLaps(); else { const got = medalFor(game.mapId, 'laps', time); game.note(`${game.clock(time)}${got ? `, ${MEDALS[got]}` : ''}. ${round.laps.length + 1 === n ? 'Last lap' : `Lap ${round.laps.length + 1} of ${n}`}`, 3500); } tell(); return true;
+  }
+  function tell() {
+    if (!round) return; if (round.mode === 'laps') { $('race').hidden = false; put('race', `Lap ${Math.min(F.laps(game.mapId), round.laps.length + 1)} of ${F.laps(game.mapId)}`); }
+    if (round.mode === 'drift') { put('run-main', num(total)); const s = Math.max(0, Math.ceil(round.left)); put('run-side', `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} left`); } else if (!$('run').hidden) { put('run-main', num(total)); put('run-side', 'Drift points'); }
+  }
+
+  // ---------- Points for sliding ----------
+  let points = 0, times = 1, held = 0, grace = 0, total = 0, lost = 0; const shown = {}, GRACE = 1.3;
+  function put(id, v) { if (shown[id] !== v) { shown[id] = v; $(id).textContent = v; } }
+  function clearSlide() { points = held = grace = lost = 0; times = 1; $('drift').className = ''; }
+  const word = v => v >= 6000 ? 'Unreal slide' : v >= 2500 ? 'Huge slide' : v >= 1000 ? 'Great slide' : 'Nice slide';
+  function bank() { const v = points * times; if (v >= 60) { total += v; if (round) round.top = Math.max(round.top, v); if (v >= 300) game.note(`${word(v)} +${num(v)}`, 1800); } clearSlide(); }
+  // Called when the car hits something; metres a second.
+  function crash(v) { if (points * times < 60 || v < 3.2) return; lost = 1.1; points *= times; times = 1; held = grace = 0; $('drift').className = 'on lost'; put('points', num(points)); put('angle', 'Crashed'); points = 0; }
+  function slide(dt, { angle, speed, ground }) {
+    if (lost > 0) { lost -= dt; if (lost <= 0) clearSlide(); return; }
+    const on = ground && angle >= 12 && speed > 5;
+    if (on) { points += Math.min(angle, 60) * Math.min(speed, 40) * .32 * dt; held += dt; times = Math.min(5, 1 + Math.floor(held / 1.8)); grace = GRACE; } else if (grace > 0 && (grace -= dt) <= 0) return bank();
+    const seen = points * times > 25; $('drift').className = seen ? 'on' : ''; if (!seen) return;
+    put('points', num(Math.floor(points / 10) * 10)); put('times', times > 1 ? `×${times}` : ''); put('angle', on ? `${Math.round(angle)}°` : ' '); const k = clamp(grace / GRACE, 0, 1).toFixed(2); if (shown.grace !== k) { shown.grace = k; $('grace').firstElementChild.style.transform = `scaleX(${k})`; }
+  }
+
+  // ---------- Every frame of driving ----------
+  const waiting = () => !!round && !round.over && round.hold > 0 && round.mode !== 'free';
+  function update(dt, now) {
+    if (!round || round.over || screen === 'result') return; const T = game.together();
+    if (round.hold > -1 && round.mode !== 'free') {
+      const n = Math.ceil(round.hold); if (n !== round.told) { round.told = n; if (n >= 0) { $('count').hidden = false; $('count').textContent = n > 0 ? n : 'Go!'; game.sound()?.lap(n === 0); } } round.hold -= dt; document.body.classList.toggle('hold', waiting()); if (round.hold <= -1) $('count').hidden = true;
+    }
+    if (round.hold > 0) return; if (!T.racing) slide(dt, now);
+    if (round.mode === 'drift') { round.left -= dt; if (round.left <= 0 && (points === 0 || round.left < -8)) return endDrift(); if (round.left <= 0) put('run-side', 'Last slide'); else tell(); } else tell();
+  }
+
+  // ---------- Buttons ----------
+  $('go').addEventListener('click', () => { game.fill(); begin(); });
+  $('pause-btn').addEventListener('click', pause); $('resume').addEventListener('click', () => show('drive')); $('to-menu').addEventListener('click', menu); $('res-menu').addEventListener('click', menu);
+  $('again-p').addEventListener('click', begin); $('again').addEventListener('click', () => { const T = game.together(); if (round?.mode === 'race') { if (!T.start()) begin(); } else begin(); }); $('next').addEventListener('click', next);
+  for (const b of document.querySelectorAll('[data-open]')) b.addEventListener('click', () => side(b.dataset.open)); for (const b of document.querySelectorAll('[data-close]')) b.addEventListener('click', () => { side(null); refocus(); });
+  const refocus = () => $({ menu: 'go', pause: 'resume', result: 'again' }[screen] ?? 'view').focus({ preventScroll: true });
+  $('duo-btn').addEventListener('click', () => side('duo')); $('two').addEventListener('click', () => { game.fill(); drive(); side('duo'); game.together().join(); });
+
+  return {
+    begin, drive, menu, pause, lap, crash, update, cards, side, refocus, get screen() { return screen; }, get mode() { return mode; }, setMode, get round() { return round; }, get total() { return total; }, get openSide() { return openSide(); },
+    get held() { return waiting(); }, get over() { return screen === 'result'; },
+    // The map is ready; Drive may have been pressed while it was loading.
+    ready() { cards(); if (wantGo) begin(); },
+    // A race between two players: it starts for both, whatever screen they are on, and ends with a result.
+    race() { mode = 'free'; round = { mode: 'race', hold: -9, over: false, laps: [], top: 0 }; clearSlide(); $('run').hidden = true; $('lap').hidden = false; show('drive'); },
+    raced(place, time, facts) { finish(place === 1 ? 'You win!' : `You finished ${['1st', '2nd', '3rd', '4th'][place - 1]}`, game.clock(time), 0, '', facts); $('again').textContent = 'Race again'; $('next').hidden = true; },
+  };
+}

@@ -1,7 +1,7 @@
 // Tyre smoke, puddle spray, grit and skid marks.
 import * as THREE from 'three';
 import { noiseTex } from './surfaces.js';
-import { SUN_GLSL } from './sky.js';
+import { SUN_GLSL, WARM, DIM } from './sky.js';
 
 // Switches shared with graphics.js: particles on or off, and light shining through the smoke.
 export const particleUniforms = { show: { value: 1 }, through: { value: 1 }, noiseTex: { value: noiseTex } };
@@ -22,15 +22,15 @@ export function createSmoke(scene, max = 1400) {
     fragmentShader: `uniform sampler2D noiseTex; uniform float through; varying vec4 v; varying vec3 ray;
       void main(){ vec2 q = gl_PointCoord - .5; q.y = -q.y; float r = length(q) * 2.; if (r > 1.) discard;
       vec3 sunV = normalize((viewMatrix * vec4(${SUN_GLSL}, 0.)).xyz); float look2sun = max(dot(ray, ${SUN_GLSL}), 0.);
-      if (v.w > 1.5 && v.w < 2.5) { gl_FragColor = vec4(vec3(.05, .045, .045), v.y); return; }
-      if (v.w > .5 && v.w < 2.5) { float a = v.y * (1. - r * r); gl_FragColor = vec4(vec3(.34, .33, .40) + vec3(1.6, .85, .42) * pow(look2sun, 3.) * through, a); return; }
+      if (v.w > 1.5 && v.w < 2.5) { gl_FragColor = vec4(vec3(.05, .045, .045) * ${DIM}, v.y); return; }
+      if (v.w > .5 && v.w < 2.5) { float a = v.y * (1. - r * r); gl_FragColor = vec4(vec3(.34, .33, .40) * ${DIM} + vec3(1.6, .85, .42) * ${WARM} * pow(look2sun, 3.) * through, a); return; }
       float an = v.z * 6.283 + v.z * 3. * v.x, cs = cos(an), sn = sin(an); vec2 t = mat2(cs, -sn, sn, cs) * q;
       float n = texture2D(noiseTex, t * .42 + v.z).r * .6 + texture2D(noiseTex, t * 1.1 + v.z * 1.7).g * .4;
       float body = smoothstep(1., .15, r + (n - .5) * 1.1), a = v.y * body;
       vec3 nrm = normalize(vec3(q * 2. + (n - .5) * .9, .65)); float lit = clamp(dot(nrm, sunV) * .5 + .5, 0., 1.);
-      vec3 c = vec3(.30, .27, .33) * (.75 + .5 * n) + vec3(.30, .18, .13) * lit;
-      if (v.w > 3.5) c = vec3(.26, .20, .14) * (.7 + .5 * n) + vec3(.34, .23, .13) * lit; else if (v.w > 2.5) c = vec3(.42, .47, .58) * (.7 + .5 * n) + vec3(.62, .40, .26) * lit;
-      float thin = 1. - body * .75; c += vec3(1.9, .92, .40) * through * (pow(look2sun, 5.) * (.6 + thin) + .30 * lit * lit);
+      vec3 c = vec3(.30, .27, .33) * ${DIM} * (.75 + .5 * n) + vec3(.30, .18, .13) * ${WARM} * lit;
+      if (v.w > 3.5) c = vec3(.26, .20, .14) * ${DIM} * (.7 + .5 * n) + vec3(.34, .23, .13) * ${WARM} * lit; else if (v.w > 2.5) c = vec3(.42, .47, .58) * ${DIM} * (.7 + .5 * n) + vec3(.62, .40, .26) * ${WARM} * lit;
+      float thin = 1. - body * .75; c += vec3(1.9, .92, .40) * ${WARM} * through * (pow(look2sun, 5.) * (.6 + thin) + .30 * lit * lit);
       gl_FragColor = vec4(c, a); }`,
   });
   const points = new THREE.Points(g, mat); points.frustumCulled = false; points.renderOrder = 5; scene.add(points);

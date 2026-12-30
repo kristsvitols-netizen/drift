@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { createGraphics } from './graphics.js';
-import { createSky } from './sky.js';
+import { createSky, MOOD_OF } from './sky.js';
 import { createGroundMaterial, createPavementMaterial, puddleAt } from './surfaces.js';
 import { createSmoke, createSkids } from './effects.js';
 import { buildCity, SPAWN } from './city.js';
@@ -12,6 +12,7 @@ import { createTogether } from './together.js';
 import { createReflections } from './reflections.js';
 import { createFlames } from './flames.js';
 import { createSound } from './sound.js';
+import { createFlow } from './flow.js';
 import { createCar, step, CAR, DEFAULT_TUNE, useSpec } from './physics.js';
 
 const $ = id => document.getElementById(id), DEG = 180 / Math.PI;
@@ -22,7 +23,7 @@ const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: false, 
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(56, 1, 0.1, 1600);
 const lamps = [];
 // The cars are built when first chosen, then kept. `model` is the one being driven.
-const CARS = { e46: { name: 'E46 Compact', voice: [1, 1], build: buildCar, wheel: .31, size: { half: .86, front: 2.05, back: -2.17 } }, tourneo: { name: 'Tourneo Connect', voice: [.74, .6], build: buildTourneo, wheel: .33, size: { half: .92, front: 2.2, back: -2.3 } } };
+const CARS = { e46: { name: 'E46 Compact', voice: [1, 1], build: buildCar, wheel: .31, box: [1, 1.5, -2.32, 2.12], size: { half: .86, front: 2.05, back: -2.17 } }, tourneo: { name: 'Tourneo Connect', voice: [.74, .6], build: buildTourneo, wheel: .33, box: [1.12, 1.95, -2.42, 2.32], size: { half: .92, front: 2.2, back: -2.3 } } };
 let carId = 'e46'; try { const saved = localStorage.getItem('drift-car'); if (Object.hasOwn(CARS, saved)) carId = saved; } catch { /* storage is optional */ }
 let model = null, flames = null, reflections = null;
 const smoke = createSmoke(scene), skids = createSkids(scene);
@@ -31,7 +32,7 @@ const hideFromPaint = [smoke.points];
 function takeCar(id) {
   const K = CARS[id]; if (!K.model) { K.model = K.build(); scene.add(K.model.car); K.bodyY = K.model.body.position.y; K.flames = createFlames(K.model.body, K.model.pipes); hideFromPaint.push(K.model.car); K.reflections = createReflections(renderer, scene, K.model.car, hideFromPaint); }
   for (const k of Object.values(CARS)) if (k.model) k.model.car.visible = k === K;
-  carId = id; ({ model, flames, reflections } = K); useSpec(id); voiceOf(); for (const b of document.querySelectorAll('[data-car]')) b.setAttribute('aria-pressed', String(b.dataset.car === id));
+  carId = id; ({ model, flames, reflections } = K); useSpec(id); voiceOf();
 }
 let sound = null;
 function voiceOf() { sound?.engine(...CARS[carId].voice); }
@@ -53,10 +54,10 @@ const MAPS = {
 let city = null, cones = [], coneMesh = null, tall = [], laps = null, line = null, mapId = null, mapBusy = false;   // `city` is whichever map is showing
 async function useMap(id) {
   if (mapBusy || id === mapId || !MAPS[id]) return;
-  mapBusy = true; const M = MAPS[id];
+  mapBusy = true; const M = MAPS[id]; document.body.classList.add('busy'); $('loading').textContent = `Loading ${M.name}…`;
   try {
     if (!M.made) {
-      if (mapId) { note(`Building ${M.name}…`, 60000); await new Promise(r => setTimeout(r, 60)); }
+      if (mapId) { if (started) note(`Loading ${M.name}…`, 60000); await new Promise(r => setTimeout(r, 240)); }
       const group = new THREE.Group(); group.visible = false; scene.add(group);
       try { M.made = await M.build(group); M.group = group; } catch (e) { scene.remove(group); throw e; }
       M.tall = M.made.boxes.filter(b => b.x1 - b.x0 > 3 && b.z1 - b.z0 > 3);
@@ -68,12 +69,12 @@ async function useMap(id) {
     }
     for (const m of Object.values(MAPS)) if (m.group) m.group.visible = m === M;
     laps?.stop(); mapId = id; city = M.made; ({ cones, coneMesh } = city); tall = M.tall; line = M.line ?? null; takeLaps(); showAids(); sound?.place(id); lamps.splice(0, Infinity, ...city.lamps); mapImage = null; $('map').setAttribute('aria-label', M.name + ' map');
-    skids.clear(); skids.tint(city.snow ? 0x37465a : 0x0a0a0c); graphics.refresh(); reset(true); $('lap').hidden = !laps; showLap(true);
+    skids.clear(); skids.tint(city.snow ? 0x37465a : 0x0a0a0c); graphics.useMood(MOOD_OF[id]); graphics.refresh(); reset(true); $('lap').hidden = !laps; showLap(true);
     city.update?.(0, car.x, car.z); model.car.position.set(car.x, city.groundY(car.x, car.z), car.z); reflections.now();   // the car must be in its new place first, or its paint mirrors the wrong spot
     $('note').classList.remove('on');
     try { localStorage.setItem('drift-map', id); } catch { /* storage is optional */ }
   } catch (e) { console.error(e); note(`${M.name} could not load. Check the connection and try again.`, 5000); } finally {
-    mapBusy = false; together.show(); for (const b of document.querySelectorAll('[data-map]')) b.setAttribute('aria-pressed', String(b.dataset.map === mapId));
+    mapBusy = false; document.body.classList.remove('busy'); together.show(); flow.ready();
   }
 }
 // Each car has its own best laps and its own ghost.
@@ -87,9 +88,6 @@ function useCar(id) {
   if (city) { takeLaps(); showAids(); reset(true); showLap(true); lift.y = city.groundY(car.x, car.z); model.car.position.set(car.x, lift.y, car.z); model.car.rotation.set(0, car.h, 0); reflections.now(); }
   if (started) note(CARS[id].name); try { localStorage.setItem('drift-car', id); } catch { /* storage is optional */ }
 }
-for (const b of document.querySelectorAll('[data-car]')) b.addEventListener('click', () => { useCar(b.dataset.car); b.blur(); });
-for (const b of document.querySelectorAll('[data-map]')) b.addEventListener('click', () => { useMap(b.dataset.map); b.blur(); });
-
 // On an upright phone the page is turned a quarter by the style sheet, so the size comes from the page and not from the window.
 function resize() { const w = document.body.offsetWidth, h = document.body.offsetHeight; if (w && h) graphics.resize(w, h); }
 addEventListener('resize', resize); resize();
@@ -99,42 +97,45 @@ const KEYS = { ArrowUp: 'gas', KeyW: 'gas', ArrowDown: 'brake', KeyS: 'brake', A
 const down = { gas: new Set(), brake: new Set(), left: new Set(), right: new Set(), hand: new Set(), clutch: new Set() };
 const on = k => down[k].size ? 1 : 0;
 const releaseAll = () => { for (const s of Object.values(down)) s.clear(); };
-let started = false, paused = false;
-const start = () => { if (!started) { started = true; $('start').hidden = true; $('hud').hidden = false; camYaw = car.h; sound?.start(); } };
+let started = false, paused = false;                // `started` is false on the start screen
+const start = () => { if (!started) flow.drive(); };
 addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
-  const inPanel = e.target.closest?.('#tune, #duo');
-  if (e.code === 'Escape' && !$('tune').hidden) return toggleTune(); if (e.code === 'Escape' && !$('duo').hidden) return toggleDuo();
-  if (inPanel && (KEYS[e.code]?.length && (e.target.matches('input') && e.code.startsWith('Arrow') || e.target.matches('button') && e.code === 'Space') || e.code === 'Tab' || e.code === 'Enter')) return;
-  if (e.target.matches?.('button') && (e.code === 'Enter' || e.code === 'Space')) return;
-  if (e.code in KEYS) { e.preventDefault(); start(); down[KEYS[e.code]].add(e.code); return; }
+  const side = flow.openSide, at = flow.screen, button = e.target.matches?.('button');
+  if (e.code === 'Escape') { if (e.repeat) return; if (side) { flow.side(null); flow.refocus(); } else if (at === 'result') flow.menu(); else flow.pause(); return; }
+  if (side && e.target.closest?.('.side') && (e.target.matches('input') && e.code.startsWith('Arrow') || ['Tab', 'Enter', 'Space'].includes(e.code))) return;
+  if (button && ['Enter', 'Space', 'Tab'].includes(e.code)) return;
+  if (at === 'menu' && !side && e.code.startsWith('Arrow') && !e.repeat) { e.preventDefault(); const d = e.code === 'ArrowRight' || e.code === 'ArrowDown' ? 1 : -1, turn = (l, now) => l[(l.indexOf(now) + d + l.length) % l.length]; if (/Left|Right/.test(e.code)) useMap(turn(Object.keys(MAPS), mapId)); else flow.setMode(turn(['free', 'laps', 'drift'], flow.mode)); return; }
+  if (e.code in KEYS) { if (at !== 'drive') return; e.preventDefault(); down[KEYS[e.code]].add(e.code); return; }
   if (e.repeat) return;
-  if (e.code === 'KeyR') reset();
-  else if (e.code === 'KeyN') { if (city) { const ids = Object.keys(MAPS); useMap(ids[(ids.indexOf(mapId) + 1) % ids.length]); }; }
-  else if (e.code === 'KeyT') toggleTune();
-  else if (e.code === 'KeyP') toggleDuo();
-  else if (e.code === 'KeyV') { const ids = Object.keys(CARS); useCar(ids[(ids.indexOf(carId) + 1) % ids.length]); }
+  if (e.code === 'KeyR') { if (at === 'drive') reset(); else if (at === 'result') $('again').click(); }
+  else if (e.code === 'KeyN' || e.code === 'KeyV') { if (at === 'drive' || at === 'menu') change(e.code === 'KeyN'); }
+  else if (e.code === 'KeyT') flow.side(side === 'tune' ? null : 'tune');
+  else if (e.code === 'KeyP') flow.side(side === 'duo' ? null : 'duo');
   else if (e.code === 'KeyM') mute();
   else if (e.code === 'KeyG') setAid('ghost');
   else if (e.code === 'KeyL') setAid('line');
   else if (WORD_KEYS.includes(e.code)) setWord(WORD_KEYS.indexOf(e.code));
   else if (e.code === 'KeyC') skids.clear();
-  else if (e.code === 'Enter') start();
+  else if (e.code === 'Enter' && at === 'menu' && !side) $('go').click();
 });
+// The next map or the other car, from the keyboard. While driving, the round starts again there.
+async function change(map) { if (mapBusy || !city) return; const next = (l, now) => l[(l.indexOf(now) + 1) % l.length], was = flow.screen; if (map) await useMap(next(Object.keys(MAPS), mapId)); else useCar(next(Object.keys(CARS), carId)); flow.cards(); if (was === 'drive') flow.begin(); }
 addEventListener('keyup', e => { if (e.code in KEYS) down[KEYS[e.code]].delete(e.code); });
 for (const ev of ['pointerdown', 'pointerup', 'keydown']) addEventListener(ev, () => sound?.wake(), true);
 addEventListener('blur', releaseAll);
-document.addEventListener('visibilitychange', () => { paused = document.hidden; releaseAll(); if (started) paused ? sound?.suspend() : sound?.resume(); });
+const quiet = () => { if (!started || paused || flow.screen === 'pause' && !shared()) sound?.suspend(); else sound?.resume(); };
+const shared = () => together.state === 'on';       // with another player on the line the world doesn't stop for a menu
+document.addEventListener('visibilitychange', () => { paused = document.hidden; releaseAll(); if (paused && flow.screen === 'drive' && !shared()) flow.pause(); quiet(); });
 // Phones that allow it get the whole screen, locked sideways. iPhones don't, and use the turned page instead.
 async function fillScreen() {
   if (!matchMedia('(pointer: coarse)').matches || !document.fullscreenEnabled || document.fullscreenElement) return;
   try { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); await screen.orientation?.lock?.('landscape'); } catch { /* not allowed here */ }
 }
-$('go').addEventListener('click', () => { fillScreen(); start(); $('view').focus(); });
 for (const b of document.querySelectorAll('[data-pad]')) {
   const k = b.dataset.pad;
-  b.addEventListener('pointerdown', e => { e.preventDefault(); b.setPointerCapture(e.pointerId); down[k].add('p' + e.pointerId); });
-  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, e => down[k].delete('p' + e.pointerId));
+  b.addEventListener('pointerdown', e => { e.preventDefault(); b.setPointerCapture(e.pointerId); down[k].add('p' + e.pointerId); b.classList.add('down'); });
+  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, e => { down[k].delete('p' + e.pointerId); b.classList.toggle('down', !!down[k].size); });
   b.addEventListener('contextmenu', e => e.preventDefault());
 }
 
@@ -147,8 +148,6 @@ function showTune() { for (const [k] of SLIDERS) { $('t-' + k).value = tune[k]; 
 function saveTune() { showTune(); try { localStorage.setItem('drift-tune', JSON.stringify(tune)); } catch { /* storage is optional */ } }
 for (const [k] of SLIDERS) { $('t-' + k).addEventListener('input', e => { tune[k] = +e.target.value; saveTune(); }); $('t-' + k).addEventListener('change', e => e.target.blur()); }
 showTune();
-function toggleTune() { const p = $('tune'); p.hidden = !p.hidden; if (!p.hidden) { $('duo').hidden = true; $('duo-btn').setAttribute('aria-expanded', 'false'); } $('tune-btn').setAttribute('aria-expanded', String(!p.hidden)); }
-$('tune-btn').addEventListener('click', e => { toggleTune(); e.currentTarget.blur(); });
 $('defaults').addEventListener('click', () => { Object.assign(tune, DEFAULT_TUNE); saveTune(); });
 $('copy').addEventListener('click', async () => {
   const text = SLIDERS.map(([k, name]) => `${name} ${$('o-' + k).textContent}`).join(', ');
@@ -210,7 +209,7 @@ function bump(px, pz, nx, nz, depth, solid = true) {
   let vx = s * car.u + c * car.v, vz = c * car.u - s * car.v;
   const pvx = vx + car.r * rz, pvz = vz - car.r * rx, into = pvx * nx + pvz * nz;
   if (into >= 0) return;
-  if (into < -0.8 && clock - lastHit > 0.15) { lastHit = clock; sound?.hit(Math.min(1, -into / 14), !!city.snow && solid === false); }
+  if (into < -0.8 && clock - lastHit > 0.15) { lastHit = clock; sound?.hit(Math.min(1, -into / 14), !!city.snow && solid === false); if (solid) flow.crash(-into); }
   const hit = (dx, dz, amount) => {
     const arm = rz * dx - rx * dz, j = amount / (1 / CAR.mass + arm * arm / CAR.inertia);
     vx += j * dx / CAR.mass; vz += j * dz / CAR.mass; car.r += arm * j / CAR.inertia; return j;
@@ -400,7 +399,7 @@ function clearBack(dx, dz, want) {
   }
   return want;
 }
-const lift = { y: 0, pitch: 0, roll: 0, bump: 0, cam: 0, snow: 0, high: 0 }, map = $('map').getContext('2d'); let camBack = 6, mapInfo = null, mapImage = null;
+let look = 0; const lift = { y: 0, pitch: 0, roll: 0, bump: 0, cam: 0, snow: 0, high: 0 }, map = $('map').getContext('2d'); let camBack = 6, mapInfo = null, mapImage = null;
 function drawMap() {
   const size = 150;
   if (!mapImage) { mapImage = document.createElement('canvas'); mapImage.width = mapImage.height = size * 2; mapInfo = city.minimap(mapImage.getContext('2d'), size * 2); }
@@ -409,7 +408,7 @@ function drawMap() {
   map.save(); map.translate(mapInfo.ox + car.x * mapInfo.scale, mapInfo.oy + car.z * mapInfo.scale); map.rotate(Math.PI - car.h);
   map.fillStyle = '#ff5a3c'; map.strokeStyle = '#fff6ee'; map.lineWidth = 3; map.beginPath(); map.moveTo(0, -13); map.lineTo(9, 11); map.lineTo(0, 6); map.lineTo(-9, 11); map.closePath(); map.stroke(); map.fill(); map.restore();
 }
-function lapEvent(e) { if (together.racing) { if (e === 'best' || e === 'lap') sound?.lap(e === 'best'); together.lap(e); return; } if (e === 'best' || e === 'lap') { sound?.lap(e === 'best'); sound?.cheer(nearCrowd() * (e === 'best' ? 1 : .5)); } if (e === 'best') note(`Best lap ${clockText(laps.best)}`, 3500); else if (e === 'lap') note(`Lap ${clockText(laps.last)}, ${(laps.last - laps.best).toFixed(2)} s behind your best`, 3500); else if (e === 'start') note(!laps.on ? 'Lap started' : laps.best ? 'Chase your best lap' : 'Lap started. Follow the ghost car', 2200); }
+function lapEvent(e) { if (e && flow.over) return; if (!together.racing && (e === 'best' || e === 'lap')) sound?.cheer(nearCrowd() * (e === 'best' ? 1 : .5)); if (!together.racing && flow.lap(e, laps.last)) return; if (together.racing) { if (e === 'best' || e === 'lap') sound?.lap(e === 'best'); together.lap(e); return; } if (e === 'best' || e === 'lap') sound?.lap(e === 'best'); if (e === 'best') note(`Best lap ${clockText(laps.best)}`, 3500); else if (e === 'lap') note(`Lap ${clockText(laps.last)}, ${(laps.last - laps.best).toFixed(2)} s behind your best`, 3500); else if (e === 'start') note(!laps.on ? 'Lap started' : laps.best ? 'Chase your best lap' : 'Lap started. Follow the ghost car', 2200); }
 function showLap(force) { if (!laps) return; if (force) shown.lap = shown.best = null; text('lap-time', laps.time === null ? '0:00.00' : clockText(laps.time)); const d = laps.gain; text('lap-gain', d === null ? '' : `${d < 0 ? '−' : '+'}${Math.abs(d).toFixed(1)}`); $('lap-gain').classList.toggle('slow', d > 0); text('lap-best', laps.best ? 'Best ' + clockText(laps.best) : 'Cross the line to start a lap'); }
 function draw(dt, input) {
   const ease = k => 1 - Math.exp(-k * dt), t = CAR.track / 2;
@@ -431,21 +430,20 @@ function draw(dt, input) {
   const narrow = camera.aspect < 0.8 ? 1.35 : 1, sx = Math.sin(camYaw), sz = Math.cos(camYaw);
   const room = clearBack(-sx, -sz, (5.3 + speed * 0.035) * narrow); camBack = room < camBack ? room : camBack + (room - camBack) * ease(4);
   const B = city.bounds, cx = Math.min(B.x1 + 1, Math.max(B.x0 - 1, car.x - sx * camBack)), cz = Math.min(B.z1 + 1, Math.max(B.z0 - 1, car.z - sz * camBack));
-  if (!started) {   // start screen: a front three-quarter view, with the car above the text
-    const [px, pz] = world(2.5, 4.9), wide = camera.aspect > 1.1, [tx, tz] = world(wide ? -1.35 : 0, wide ? .8 : 0);
-    camera.position.set(px, 1.05, pz); camera.lookAt(tx, wide ? 0.0 : -0.4, tz);
+  if (!started || flow.over) {   // start screen and results: the camera moves slowly round the nose of the car, which stands to the right of the text
+    look += calmMotion ? 0 : dt; const a = car.h + .47 + Math.sin(look * .16) * .5, far = 5.7, px = car.x + Math.sin(a) * far, pz = car.z + Math.cos(a) * far, wide = camera.aspect > 1.1 ? 1.55 : 0;
+    camera.position.set(px, Math.max(lift.y + 1.15, city.groundY(px, pz) + .6), pz); camera.lookAt(car.x + Math.cos(a) * -wide, lift.y + (wide ? .45 : -.4), car.z + Math.sin(a) * wide);
   } else { lift.high += ((line && aids.line ? .85 : 0) - lift.high) * ease(2);   // a little higher, to see the line over the roof
     camera.position.set(cx, lift.y + 1.8 * narrow + lift.high + Math.max(0, 5 - camBack) * .35, cz); camera.lookAt(car.x + sx * 2.5, 0.95 + lift.y, car.z + sz * 2.5); }
-  if (started && (city.snow || city.hills)) { const g = city.groundY(camera.position.x, camera.position.z) + .7; if (camera.position.y < g) camera.position.y = g; }
+  if (started && !flow.over && (city.snow || city.hills)) { const g = city.groundY(camera.position.x, camera.position.z) + .7; if (camera.position.y < g) camera.position.y = g; }
   // The camera tilts into the slide and trembles a little at speed.
-  if (started && !calmMotion) { lift.cam += (-slide * .055 - lift.cam) * ease(4); camera.rotateZ(lift.cam); const q = Math.min(1, Math.max(0, speed - 16) / 24) * .0035; camera.rotateX(Math.sin(clock * 47) * q); camera.rotateY(Math.sin(clock * 39 + 1) * q); }
+  if (started && !flow.over && !calmMotion) { lift.cam += (-slide * .055 - lift.cam) * ease(4); camera.rotateZ(lift.cam); const q = Math.min(1, Math.max(0, speed - 16) / 24) * .0035; camera.rotateX(Math.sin(clock * 47) * q); camera.rotateY(Math.sin(clock * 39 + 1) * q); }
   if (!calmMotion) { const f = 56 + Math.min(12, speed * 0.28); if (Math.abs(f - camera.fov) > .02) { camera.fov += (f - camera.fov) * ease(3); camera.updateProjectionMatrix(); } }
 
   text('kmh', String(Math.round(speed * 3.6)));
   text('gear', input.clutch ? 'N' : car.reversing ? 'R' : String(car.gear + 1));
-  const angle = Math.round(Math.abs(car.slipAngle) * DEG), sliding = angle >= 10 && speed > 4 && car.u > 0;
-  if (sliding) text('angle', angle + '°'); $('drift').classList.toggle('on', sliding);
-  $('rev').style.transform = `scaleX(${Math.min(1, car.rpm / CAR.redline).toFixed(3)})`; $('rev').classList.toggle('hot', car.rpm > 6000);
+  const turning = Math.min(1, car.rpm / 7000).toFixed(3); if (shown.rev !== turning) { shown.rev = turning; $('rev').style.strokeDashoffset = 100 - turning * 100; $('rev').classList.toggle('hot', car.rpm > 6100); }
+  if (started && dt > 0) flow.update(dt, { angle: Math.abs(car.slipAngle) * DEG, speed: car.u > 0 ? speed : 0, ground: air.up < .06 && (city.dry ? off < .5 : !city.snow || deep < .5) });
   if (started) drawMap();
   city.update?.(dt, car.x, car.z); if (line) {
     line.update(car.x, car.z, speed); const over = speed - line.where(line.at + 2 + speed * .3).v, now = over > 1.8 ? 'brake' : over > -.6 ? 'ease' : 'gas';   // a moment ahead, so there is time to react
@@ -454,10 +452,10 @@ function draw(dt, input) {
   if (laps) { laps.on = aids.ghost && !together.race; if (started) lapEvent(laps.update(dt, car.x, lift.y, car.z, car.h, lapFirst)); lapFirst = false; showLap(); }
   together.update(dt, (...a) => smoke.puff(a[0], a[1], a[2], a[3], a[4], a[5]));
   reflections.update();
-  graphics.render(dt, { car, carObject: model.car, lights: 1, onMirror: city.onMirror, mirrored: !city.mirrorNear || city.mirrorNear(camera.position.x, camera.position.z) }); skids.flushed();
+  graphics.render(dt, { car, carObject: model.car, box: CARS[carId].box, lights: 1, onMirror: city.onMirror, mirrored: !city.mirrorNear || city.mirrorNear(camera.position.x, camera.position.z) }); skids.flushed();
 }
 // Before a race starts the car stays on the line, but you can hold the clutch and rev.
-const inputNow = () => started && together.held ? { steer: on('left') - on('right'), gas: on('gas'), brake: 0, hand: true, clutch: !!on('clutch') } : started ? { steer: on('left') - on('right'), gas: on('gas'), brake: on('brake'), hand: !!on('hand'), clutch: !!on('clutch') } : ZERO;
+const inputNow = () => flow.over ? { ...ZERO, brake: car.u > 2 ? .7 : 0, hand: car.u <= 2 } : started && (together.held || flow.held) ? { steer: on('left') - on('right'), gas: on('gas'), brake: 0, hand: true, clutch: !!on('clutch') } : started ? { steer: on('left') - on('right'), gas: on('gas'), brake: on('brake'), hand: !!on('hand'), clutch: !!on('clutch') } : ZERO;
 // On a slow computer the picture gets smaller first. If that isn't enough, the costliest steps go off one by one.
 let slowTime = 0, slowFrames = 0; const costly = [6, 9, 3];
 function easeLoad(ms) {
@@ -466,25 +464,33 @@ function easeLoad(ms) {
   if (slowTime / slowFrames > 28) { const i = costly.find(k => graphics.words[k].on); if (i !== undefined) setWord(i); }
   slowTime = slowFrames = 0;
 }
+let idle = 0;
 function frame(now) {
   easeLoad(now - last);
   const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
-  if (!paused && city && !mapBusy) { const input = inputNow(); clock += dt; advance(dt, input); effects(dt, input); draw(dt, input); }
+  const still = flow.screen === 'pause' && !shared();
+  if (!paused && city && !mapBusy) { if (still) { if (++idle % 6 === 0) draw(0, ZERO); } else { const input = inputNow(); clock += dt; if (started) advance(dt, input); effects(dt, input); draw(dt, input); } }
   requestAnimationFrame(frame);
 }
 const together = createTogether({
-  scene, hide: hideFromPaint, cars: CARS, maps: MAPS, note, go: useMap, clock: clockText, shoved, look: () => reflections.map, beep: last => sound?.lap(last),
+  raced: (...a) => flow.raced(...a), scene, hide: hideFromPaint, cars: CARS, maps: MAPS, note, go: useMap, clock: clockText, shoved, look: () => reflections.map, beep: last => sound?.lap(last),
   where() { if (!car || !city) return { map: null }; const s = Math.sin(car.h), c = Math.cos(car.h), T = city.track; return { map: mapId, car: carId, track: !!T, part: T ? ((T.locate(car.x, car.z).s - T.START) % T.LEN + T.LEN) % T.LEN / T.LEN : 0,
     x: car.x, y: lift.y, z: car.z, h: car.h, pitch: lift.pitch + lean.pitch, roll: lift.roll + lean.roll, steer: car.steer, u: car.u, vx: s * car.u + c * car.v, vz: c * car.u - s * car.v, r: car.r, slip: car.rearSlip, brake: model.glow.value > .5 }; },
   // Side by side behind the line, two in each row.
-  line(n) { start(); reset(true); const [x, z] = world(n % 2 ? -1.9 : 1.9, -7 * (n >> 1)); car.x = x; car.z = z; air.y = air.ground = city.groundY(x, z); },
+  line(n) { flow.race(); if (!started) wake(); reset(true); const [x, z] = world(n % 2 ? -1.9 : 1.9, -7 * (n >> 1)); car.x = x; car.z = z; air.y = air.ground = city.groundY(x, z); },
 });
-function toggleDuo() { const p = $('duo'); p.hidden = !p.hidden; if (!p.hidden && !$('tune').hidden) toggleTune(); $('duo-btn').setAttribute('aria-expanded', String(!p.hidden)); together.show(); }
-$('duo-btn').addEventListener('click', e => { toggleDuo(); e.currentTarget.blur(); });
-$('two').addEventListener('click', e => { fillScreen(); start(); if ($('duo').hidden) toggleDuo(); together.join(); e.currentTarget.blur(); $('view').focus(); });
+function wake() { started = true; sound?.start(); quiet(); }
+const flow = createFlow({ cars: CARS, maps: MAPS, clock: clockText, note, useMap, useCar, sound: () => sound, together: () => together, fill: fillScreen, get carId() { return carId; }, get mapId() { return mapId; }, get busy() { return mapBusy; },
+  begin() { together.cancel(); wake(); reset(true); showLap(true); },
+  leave() { together.cancel(); started = false; releaseAll(); reset(true); quiet(); } });
+{ // The rev counter is an arc from lower left to lower right.
+  const at = (f, r) => { const a = (140 + 260 * f) * Math.PI / 180; return `${(108 + Math.cos(a) * r).toFixed(1)} ${(94 + Math.sin(a) * r).toFixed(1)}`; }, arc = (a, b, r) => `M${at(a, r)}A${r} ${r} 0 ${b - a > .69 ? 1 : 0} 1 ${at(b, r)}`, [track, red, rev, ticks] = $('dash').querySelectorAll('path');
+  track.setAttribute('d', arc(0, 1, 84)); rev.setAttribute('d', arc(0, 1, 84)); red.setAttribute('d', arc(6100 / 7000, 1, 84)); ticks.setAttribute('d', Array.from({ length: 8 }, (_, i) => `M${at(i / 7, 74)}L${at(i / 7, 67)}`).join(''));
+}
+new MutationObserver(() => { quiet(); if (flow.screen !== 'drive') releaseAll(); }).observe(document.body, { attributes: true, attributeFilter: ['data-screen'] });
 let first = 'city'; try { const saved = localStorage.getItem('drift-map'); if (Object.hasOwn(MAPS, saved)) first = saved; } catch { /* storage is optional */ }
 await useMap(first); if (!city) await useMap('city'); document.body.classList.add('ready');
-window.drift = { get car() { return car; }, tune, scene, camera, renderer, graphics, get city() { return city; }, get laps() { return laps; }, get line() { return line; }, air, useMap, reset, sound, get flames() { return flames; }, get model() { return model; }, start, useCar, get carId() { return carId; }, together,
+window.drift = { get car() { return car; }, tune, scene, camera, renderer, graphics, get city() { return city; }, get laps() { return laps; }, get line() { return line; }, air, useMap, reset, sound, get flames() { return flames; }, get model() { return model; }, start, useCar, flow, get carId() { return carId; }, together,
   frame(dt, input) { const i = { ...ZERO, ...input }; clock += dt; advance(dt, i); effects(dt, i); },
   // Runs the game without waiting for real time; used by the tests.
   sim(secs, input, show = 1) { start(); const i = { ...ZERO, ...input }; for (let t = 0; t < secs; t += 1 / 60) { clock += 1 / 60; advance(1 / 60, i); effects(1 / 60, i); } for (let k = 0; k < show; k++) draw(1 / 60, i); } };
