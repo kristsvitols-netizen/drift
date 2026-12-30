@@ -1,0 +1,85 @@
+// What the houses along the Riga lap look like, by street and number. Read off photographs in Wikimedia Commons (PHOTOS.md lists them);
+// the pictures themselves are not in the game. Houses that are not here get the look that is usual for their size and street.
+//   k  kind of front, a name from STYLE in city-facade.js     c  colour          g  colour of the ground floor
+//   f  floors, where the map does not know better            roof  flat, hip, mansard or gable      rc  its colour
+//   tops  gables on the long fronts: [place 0..1, width, height, shape]          bays  bay windows: places 0..1
+//   tower  on the corner by the road: [shape, metres above the walls, radius, colour of its roof]     shop  0 or 1     sign  [words, colour, letters]
+const TIN = 0x59636a, TILE = 0x7a3326, DARK = 0x34373b;
+export const LOOKS = {
+  // Station square and Marijas iela
+  'Satekles 2B': { k: 'clad', c: 0xb0a591, f: 6, roof: 'flat', shop: 1, sign: ['ORIGO', '', '#f4f2ec'] },
+  'Stacijas laukums 4': { k: 'glass', c: 0x2c4f86, f: 4, roof: 'flat', shop: 1, sign: ['ORIGO', '', '#dff1ff'] },
+  'Marijas 2A': { k: 'modern', c: 0xb9b2a4, roof: 'flat', shop: 1 },
+  'Satekles 1C': { k: 'modern', c: 0x8a5a44, roof: 'flat', shop: 1 },
+  'Elizabetes 101': { k: 'eclectic', c: 0xc09468, roof: 'mansard', rc: TIN },
+  'Merķeļa 1': { k: 'eclectic', c: 0xcac4b6, roof: 'mansard', rc: DARK }, 'Merķeļa 12': { k: 'eclectic', c: 0xc7bda6, roof: 'mansard', rc: TIN },
+  'Marijas 3': { k: 'eclectic', c: 0xd0c9ba, roof: 'mansard', rc: TIN }, 'Marijas 5': { k: 'eclectic', c: 0xc8b99a, roof: 'mansard', rc: DARK }, 'Marijas 7': { k: 'eclectic', c: 0xcfc6b4, roof: 'mansard', rc: TIN },
+  'Marijas 2': { k: 'eclectic', c: 0xd2ccbf, roof: 'mansard', rc: DARK },
+  'Marijas 16': { k: 'nouveau', c: 0x8a7a62, g: 0x6f6250, f: 6, tops: [[.5, 13, 5, 'round']], bays: [.24, .76], shop: 1 },
+  'Marijas 18': { k: 'nouveau', c: 0xb8a780, g: 0x6d6555, f: 5, roof: 'mansard', rc: 0x6b3a2c, tops: [[.24, 5, 4, 'bell'], [.78, 5, 4, 'bell']], bays: [.36, .66], shop: 1 },
+  'Marijas 20': { k: 'eclectic', c: 0xb6aa92, roof: 'mansard', rc: TILE, shop: 1 },
+  'Marijas 19': { k: 'eclectic', c: 0xa59a86, roof: 'mansard', rc: DARK, shop: 1 },
+  'Marijas 21': { k: 'nouveau', c: 0xaaa698, g: 0x8c887c, f: 5, roof: 'mansard', rc: DARK, tops: [[.22, 6, 4.6, 'round'], [.8, 6, 4.6, 'round']], bays: [.5], shop: 1 },
+  'Marijas 23': { k: 'nouveau', c: 0xa39c8d, g: 0x4c4943, f: 4, roof: 'mansard', rc: DARK, tops: [[.5, 11, 6.4, 'point']], shop: 1 },
+  'Marijas 25': { k: 'nouveau', c: 0xb09a7c, roof: 'mansard', rc: DARK, tops: [[.5, 6, 4.4, 'point']], bays: [.2, .8], shop: 1 },
+  // Aleksandra Čaka iela
+  'Čaka 22': { k: 'nouveau', c: 0xb8946f, g: 0x8a6e55, roof: 'mansard', rc: DARK, tops: [[.5, 7, 5, 'point']], tower: ['dome', 3.6, 3, 0x8d9896], shop: 1 },
+  'Čaka 34': { k: 'nouveau', c: 0xab9a74, g: 0x5b554c, bays: [.25, .75], roof: 'mansard', rc: DARK, shop: 1 },
+  'Čaka 37': { k: 'eclectic', c: 0x584a3d, g: 0x3f3832, roof: 'mansard', rc: 0x3c3f42, f: 5, shop: 1 }, 'Lāčplēša 48': { k: 'eclectic', c: 0x5c4d40, g: 0x3f3832, f: 5, roof: 'mansard', rc: 0x3c3f42, shop: 1 },
+  'Čaka 44': { k: 'nouveau', c: 0xc98c42, g: 0x6f6757, f: 5, bays: [.3, .7], tops: [[.5, 11, 3.6, 'round']], roof: 'mansard', rc: DARK, shop: 1 },
+  'Čaka 49': { k: 'nouveau', c: 0xc5b68f, tops: [[.2, 5.5, 4.6, 'bell'], [.52, 5, 3.8, 'bell'], [.82, 5, 3.8, 'step']], bays: [.36, .68], roof: 'mansard', rc: TIN, shop: 1 },
+  'Ģertrūdes 46': { k: 'eclectic', c: 0xb5a285, f: 5, roof: 'mansard', rc: DARK, shop: 1 }, 'Ģertrūdes 49': { k: 'eclectic', c: 0xa88b78, g: 0x6b6058, f: 5, tops: [[.5, 6, 3, 'step']], roof: 'mansard', rc: DARK, shop: 1 },
+  'Čaka 50': { k: 'wood', c: 0x5d7467, f: 2, roof: 'hip', rc: 0x9a9fa0, shop: 1, sign: ['KOSMO', '#a01f1f', '#ffffff'] }, 'Čaka 50A': { k: 'plaster', c: 0xc79aa6, h: 4.5, roof: 'flat', shop: 1 },
+  'Čaka 51': { k: 'plaster', c: 0xcabf97, g: 0xa39a82, f: 2, roof: 'mansard', rc: 0x7c2a26, shop: 1 }, 'Čaka 53': { k: 'plaster', c: 0xc6bb95, f: 2, roof: 'mansard', rc: 0x7c2a26, shop: 1 },
+  'Čaka 55': { k: 'nouveau', c: 0xa3987f, g: 0x6e675a, tops: [[.25, 6, 4.4, 'point'], [.75, 6, 4.4, 'point']], bays: [.4, .6], roof: 'mansard', rc: TILE, shop: 1 },
+  'Čaka 57': { k: 'nouveau', c: 0xc9b483, g: 0xa8966e, f: 6, roof: 'hip', rc: TIN, tower: ['dome', 3.4, 3.2, 0x8f9088], shop: 1 },
+  'Čaka 58': { k: 'nouveau', c: 0xb3a684, g: 0x3a3733, f: 5, roof: 'mansard', rc: 0x6b2a22, tops: [[.3, 7, 5, 'round'], [.72, 7, 5, 'round']], tower: ['lantern', 3.4, 2.6, 0x7a2c22], shop: 1 },
+  'Čaka 61': { k: 'eclectic', c: 0x8f7a62, roof: 'mansard', rc: DARK, shop: 1 },
+  'Čaka 63': { k: 'nouveau', c: 0xb07d6c, g: 0x5a4a40, f: 5, tops: [[.4, 8, 5.4, 'point']], roof: 'mansard', rc: 0x6e8a94, shop: 1 },
+  'Čaka 64': { k: 'nouveau', c: 0xb8ad93, g: 0x9b917c, f: 5, tops: [[.35, 6, 5.4, 'point'], [.8, 5, 5.2, 'point']], bays: [.35, .8], roof: 'mansard', rc: DARK, shop: 1 },
+  'Čaka 65': { k: 'eclectic', c: 0xa28a66, g: 0x87755a, f: 4, roof: 'mansard', rc: 0x5f7680, shop: 0 },
+  'Čaka 66': { k: 'nouveau', c: 0xcbb274, g: 0x6f5a44, f: 6, bays: [.22, .78], tops: [[.5, 6, 2.4, 'point']], roof: 'flat', shop: 1, sign: ['LOMBARDS', '#c4341f', '#ffe27a'] },
+  'Čaka 68': { k: 'nouveau', c: 0x98958c, g: 0x57534c, f: 5, bays: [.5], tops: [[.5, 7, 3, 'step']], roof: 'mansard', rc: DARK, shop: 1 },
+  'Čaka 70': { k: 'nouveau', c: 0x4b4641, g: 0x3a3632, f: 5, tops: [[.3, 7, 5, 'point'], [.75, 6, 4.6, 'point']], bays: [.55], roof: 'mansard', rc: 0x2c2d2f, tower: ['pagoda', 4.2, 4.2, 0x2e3032], shop: 1 },
+  'Čaka 67/69': { k: 'nouveau', c: 0x4e4c49, g: 0x35332f, f: 6, tops: [[.25, 5.5, 3.6, 'round'], [.78, 5.5, 3.6, 'round']], bays: [.5], roof: 'mansard', rc: 0x2c2d2f, tower: ['block', 8.5, 3.6, 0x3a3936], shop: 1, sign: ['BĀRS', '#1c1a19', '#ff4a3a'] },
+  'Čaka 71': { k: 'eclectic', c: 0x8d8a72, g: 0x3f3a34, f: 2, roof: 'hip', rc: 0x6d7475, tower: ['lantern', 1.4, 1.5, 0x4a5452], shop: 1 },
+  // Matīsa iela
+  'Matīsa 32': { k: 'nouveau', c: 0xb1ab96, g: 0x4b4a45, f: 5, bays: [.3, .7], roof: 'hip', rc: DARK, shop: 1 },
+  'Matīsa 38': { k: 'nouveau', c: 0xa9b7bd, g: 0x93a2a8, f: 5, tops: [[.5, 12, 3.8, 'round']], bays: [.2, .8], roof: 'mansard', rc: TIN, shop: 1 },
+  'Matīsa 40': { k: 'nouveau', c: 0x6c6257, g: 0x4b443c, f: 5, tops: [[.2, 5.5, 5, 'point'], [.82, 5.5, 5, 'point']], bays: [.2, .82], roof: 'mansard', rc: TIN, shop: 1 },
+  'Matīsa 44': { k: 'nouveau', c: 0xb9a87f, g: 0x978866, f: 5, tops: [[.5, 7, 4.6, 'round']], bays: [.22, .78], roof: 'mansard', rc: TIN, shop: 1 },
+  'Matīsa 39': { k: 'modern', c: 0x5b2f28, f: 4, roof: 'flat', shop: 0 },
+  'Matīsa 41': { k: 'nouveau', c: 0xa3b0ae, g: 0x8a8a7a, f: 5, tops: [[.35, 6.5, 4.4, 'round']], bays: [.75], roof: 'mansard', rc: 0x7e8f96, shop: 0 },
+  'Matīsa 43': { k: 'nouveau', c: 0xcdbb85, g: 0xab9a6d, f: 5, tops: [[.28, 5, 5, 'step'], [.75, 5, 5, 'step']], bays: [.28], roof: 'mansard', rc: TIN, shop: 1 },
+  'Matīsa 45': { k: 'nouveau', c: 0xad7d54, g: 0x8c6646, f: 6, tops: [[.5, 5, 2.4, 'round']], roof: 'flat', shop: 0 },
+  'Matīsa 47': { k: 'nouveau', c: 0xb5664c, g: 0x8d5442, f: 6, tops: [[.5, 5.5, 3.6, 'bell']], bays: [.5], roof: 'mansard', rc: DARK, shop: 0 },
+  'Matīsa 46': { k: 'wood', c: 0x8b7a58, f: 3, roof: 'gable', rc: TIN }, 'Matīsa 46A': { k: 'wood', c: 0x6d5a45, f: 2, roof: 'gable', rc: TILE }, 'Matīsa 48': { k: 'wood', c: 0x75704f, f: 2, roof: 'gable', rc: TIN },
+  'Matīsa 50B': { k: 'nouveau', c: 0xc0b89f, f: 3, tops: [[.5, 12, 5.4, 'point'], [.3, 3.6, 7.5, 'belfry'], [.7, 3.6, 7.5, 'belfry']], roof: 'hip', rc: DARK, shop: 0 },
+  'Matīsa 52B': { k: 'nouveau', c: 0xb18a49, g: 0xa58354, f: 6, tops: [[.2, 5, 1.8, 'round'], [.5, 5, 1.8, 'round'], [.8, 5, 1.8, 'round']], roof: 'flat', shop: 0 },
+  'Matīsa 81': { k: 'wood', c: 0x7a3a2c, f: 2, roof: 'gable', rc: 0x9a9fa0 }, 'Matīsa 79': { k: 'wood', c: 0x6f5a45, f: 2, roof: 'gable', rc: DARK }, 'Avotu 61': { k: 'wood', c: 0x6b5f49, f: 2, roof: 'hip', rc: DARK },
+  'Matīsa 83': { k: 'nouveau', c: 0x8b5a34, g: 0x6b4a33, f: 5, roof: 'hip', rc: 0x8a2f24, shop: 1 },
+  'Matīsa 89A': { k: 'nouveau', c: 0xc9ba8d, g: 0xb5a572, f: 5, tops: [[.6, 5, 3.4, 'round']], tower: ['block', 5, 3, 0xb7aa82], roof: 'hip', rc: DARK, shop: 1 },
+  'Matīsa 72': { k: 'wood', c: 0x6b4632, f: 2 }, 'Matīsa 70': { k: 'wood', c: 0x7b6d4e, f: 2 }, 'Matīsa 74': { k: 'wood', c: 0x5c4a3b, f: 2 },
+  'Matīsa 107': { k: 'plaster', c: 0x3f4a3c, h: 4, roof: 'gable', rc: 0x4b3a34, steep: 1, shop: 1, sign: ['PIE STŪRA', '#4f9a3a', '#ffffff'] },
+  // Valmieras iela
+  'Valmieras 33': { k: 'nouveau', c: 0xc3b48c, g: 0x9f8f74, f: 5, tower: ['drum', 3, 3.4, 0xb8aa86], roof: 'hip', rc: DARK, shop: 1 }, 'Matīsa 88': { k: 'nouveau', c: 0xb9ac8c, f: 5, roof: 'hip', rc: DARK, shop: 1 },
+  'Valmieras 2 beside': { k: 'factory', c: 0x8b8375, h: 11, roof: 'gable', rc: 0x8f9496, shop: 0 }, 'Valmieras 2': { k: 'plaster', c: 0x857c6c, f: 3, roof: 'hip', rc: DARK, shop: 0 },
+  'Valmieras 6': { k: 'wood', c: 0x6c7a88, f: 2, h: 10, tops: [[.24, 9, 2.4, 'point'], [.76, 9, 2.4, 'point']], roof: 'hip', rc: 0x565b5e, shop: 0 },
+  'Russo-Balt': { k: 'factory', c: 0xb59c63, h: 9.6, tops: [[.5, 16, 4, 'round']], roof: 'hip', rc: 0x6e7274, shop: 0 },
+  'Valmieras 13': { k: 'wood', c: 0xa28e55, f: 2, h: 7.4, roof: 'gable', rc: 0x6b4d38, shop: 0 }, 'Stabu 121': { k: 'brick', c: 0x7b3f30, f: 2, roof: 'gable', rc: 0xa9adae, shop: 0 },
+  'Valmieras 19': { k: 'wood', c: 0x6a3126, f: 2, roof: 'gable', rc: 0x55504c, shop: 0 }, 'Valmieras 21': { k: 'wood', c: 0x5b3d30, f: 2, roof: 'gable', rc: DARK, shop: 0 },
+  'Valmieras 25': { k: 'plaster', c: 0x67635a, f: 2, roof: 'gable', rc: 0x8b8f90, shop: 0 }, 'Valmieras 29': { k: 'plaster', c: 0x6e6b63, f: 1, roof: 'gable', rc: 0x8b8f90, shop: 0 }, 'Valmieras 31': { k: 'wood', c: 0xa35d49, f: 2, h: 8.6, roof: 'gable', rc: 0x8b8f90, shop: 0 },
+  'Red garage 1': { k: 'brick', c: 0x86362b, h: 5, roof: 'flat', shop: 0 }, 'Red garage 2': { k: 'brick', c: 0x8a3b2e, h: 5.4, roof: 'flat', shop: 0 }, 'White hall': { k: 'plaster', c: 0xc9ccca, h: 7.4, roof: 'gable', rc: 0xb4b8b9, shop: 0 },
+  'Valmieras 16': { k: 'wood', c: 0x5a4436, f: 2, roof: 'gable', rc: DARK }, 'Valmieras 18': { k: 'wood', c: 0x4d4741, h: 4.3, roof: 'gable', rc: 0x8f3326, shop: 0 }, 'Valmieras 20': { k: 'wood', c: 0x54402f, f: 2, roof: 'gable', rc: DARK, shop: 0 }, 'Valmieras 22': { k: 'wood', c: 0x4b3a30, f: 2, roof: 'gable', rc: DARK, shop: 0 },
+  'Valmieras 37': { k: 'brick', c: 0x80522f, f: 3, roof: 'flat', shop: 0 }, 'Valmieras 39': { k: 'plaster', c: 0x8d897b, f: 4, roof: 'hip', rc: DARK, shop: 0 }, 'Valmieras 39A': { k: 'modern', c: 0x74382f, f: 4, roof: 'flat', shop: 0 },
+  'Lienes 27': { k: 'plaster', c: 0xab814d, f: 3, roof: 'hip', rc: TILE, shop: 0 }, 'Valmieras 39B': { k: 'plaster', c: 0xa98c62, f: 3, roof: 'mansard', rc: DARK, shop: 0 },
+  'Valmieras 28': { k: 'eclectic', c: 0xb99a4f, g: 0x5a3026, f: 4, h: 16.4, roof: 'mansard', rc: 0x35332f, tops: [[.2, 5.5, 4.6, 'bell'], [.8, 5.5, 4.6, 'bell']], tower: ['spire', 3, 2.7, 0x3a3632], shop: 0 },
+  'Valmieras 24': { k: 'plaster', c: 0x77705f, f: 3, roof: 'hip', rc: DARK, shop: 0 }, 'Valmieras 26': { k: 'wood', c: 0x5a4a3a, f: 2, roof: 'gable', rc: DARK, shop: 0 }, 'Valmieras 30': { k: 'wood', c: 0x6b5a42, f: 2, roof: 'gable', rc: DARK, shop: 0 },
+  'Valmieras 43': { k: 'plaster', c: 0xa88f5a, f: 1, h: 5.4, roof: 'gable', rc: 0x6a4a3a, shop: 0 }, 'Valmieras 47': { k: 'wood', c: 0x34506a, f: 2, h: 7.2, roof: 'gable', rc: 0xa3a8aa, shop: 0 }, 'Valmieras 49': { k: 'eclectic', c: 0xa5583f, g: 0xa07a64, f: 4, roof: 'hip', rc: DARK, shop: 0 },
+  'Valmieras 32': { k: 'plaster', c: 0xc2c6c8, f: 2, roof: 'gable', rc: 0x7b8082, shop: 1, sign: ['PARKETS', '#1f5a34', '#ffffff'] }, 'Valmieras 34': { k: 'wood', c: 0x6d5038, f: 2, roof: 'gable', rc: DARK, shop: 0 },
+  // The triangle at Tallinas iela
+  'Augusta Deglava 20': { k: 'brick', c: 0x74382a, f: 2, roof: 'gable', rc: 0x8b8f90, shop: 0 }, 'Augusta Deglava 18': { k: 'brick', c: 0x7c4434, f: 3, roof: 'hip', rc: DARK, shop: 0 },
+  // Satekles iela
+  'Satekles 2C': { k: 'modern', c: 0x86341f, f: 3, roof: 'flat', shop: 0 }, 'Satekles 1': { k: 'modern', c: 0x9a9c9c, h: 6.4, roof: 'flat', shop: 1, sign: ['SANTEHNIKA', '#e8e8e6', '#b52a22'] }, 'Daugavpils 76': { k: 'eclectic', c: 0xac8557, f: 5, roof: 'mansard', rc: DARK, shop: 0 },
+  'Visvalža 8': { k: 'wood', c: 0x5d4b3b, f: 2, roof: 'gable', rc: DARK, shop: 0 }, 'Lāčplēša 76': { k: 'modern', c: 0xb9bab4, roof: 'flat', shop: 1 }
+};
