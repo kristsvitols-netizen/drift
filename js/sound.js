@@ -1,6 +1,7 @@
 // Plays the car. The engine and the crashes are recordings (snd/CREDITS.txt); the rest is made at load by sound-synth.js. This file mixes them live.
 import * as synth from './sound-synth.js';
 import RECORDED from './recorded.js';
+import VOICES from './voices.js';
 
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const ramp = (a, b, x) => clamp((x - a) / (b - a));
@@ -16,7 +17,7 @@ async function recording(name) {
   const all = new Int16Array(file.slice(at + 8, at + 8 + size)), out = new Float32Array(all.length); for (let i = 0; i < all.length; i++) out[i] = all[i] / 32768; return out;
 }
 // How loud each part is in the mix.
-const LEVEL = { engine: 0.95, pops: 2.1, squeal: 0.5, scrub: 0.2, road: 0.45, wind: 0.22, spray: 0.35, whine: 0.075, starter: 0.5, hit: 1, cone: 0.6, tap: 0.75, crash: 1.35, soft: 0.95, click: 0.22, evening: 0.34, tick: 0.16, count: 0.2,
+const LEVEL = { engine: 0.95, pops: 2.1, squeal: 0.5, scrub: 0.2, road: 0.45, wind: 0.22, spray: 0.35, whine: 0.075, starter: 0.5, hit: 1, cone: 0.6, tap: 0.75, crash: 1.35, soft: 0.95, click: 0.22, evening: 0.34, tick: 0.16, count: 0.2, voice: 1.5,
   snow: 0.62, gravel: 0.75, grass: 0.4, kerb: 0.8, drag: 0.42, ratchet: 0.2, breeze: 0.12, town: 0.12, crowd: 0.3, cheer: 0.55, bird: 0.07, chime: 0.22 };
 // A crash sounds of what the car meets: another car, a steel barrier, a house or a tree; lightly (Tap) or hard (Hit). `soft` is snow or a landing.
 const THINGS = ['car', 'rail', 'wall', 'tree'], HITS = [...THINGS.flatMap(k => [k + 'Tap', k + 'Hit']), 'soft'], DRAGS = ['railDrag', 'wallDrag'];
@@ -114,7 +115,7 @@ export function createSound({ onPop = () => {}, context = null } = {}) {
 
   // ---------- Popcorn ----------
   let nature = { pitch: 1, bright: 1 };
-  let hot = 0, crackle = 0, fire = 0, lastShift = 0, lastGear = 0, load = 0, stutter = 0, volley = [], duck = 0;
+  let hot = 0, crackle = 0, fire = 0, lastShift = 0, lastGear = 0, load = 0, stutter = 0, volley = [], duck = 0, talk = null;
   function firePop(kind, strength) {
     const list = live.pops[kind], level = strength * (kind === 'bang' ? 1 : kind === 'crack' ? 0.78 : 0.6);
     play(list[Math.random() * list.length | 0], level, 0.86 + Math.random() * 0.32, live.popBus, 0, (Math.random() - 0.5) * 0.3);
@@ -174,7 +175,7 @@ export function createSound({ onPop = () => {}, context = null } = {}) {
     sway += ((Math.random() - 0.5) * 60 - sway) * (1 - Math.exp(-dt * 7));       // an engine never idles perfectly evenly
     const rpm = clamp(heard + sway * (1 - ramp(900, 1800, heard)), 700, 6900), cutting = car.shift > 0 || (stutter > 0 && stutter < 0.45);
     load += ((cutting ? 0 : car.throttle) - load) * (1 - Math.exp(-dt * 20));
-    const on = Math.min(1, load * 1.15); motor(rpm, on, caught * (1 - duck)); duck *= Math.exp(-dt / 0.09);
+    const on = Math.min(1, load * 1.15); motor(rpm, on, caught * (1 - Math.max(duck, talk ? 0.35 : 0))); duck *= Math.exp(-dt / 0.09);
 
     // Tyres: a squeal that climbs with the slide and turns to a roar when the wheels really spin.
     const down = 1 - clamp(air), dry = (1 - 0.85 * clamp(wet)) * (1 - clamp(gravel + grass)) * down, stop = (input.brake > 0.3 && car.u > 2 ? 1 : 0) * ramp(5, 9.5, -(car.ax ?? 0)),      // tyres at their limit under hard braking
@@ -265,6 +266,18 @@ export function createSound({ onPop = () => {}, context = null } = {}) {
   };
   // Three short tones and a long high one.
   api.count = go => { if (!live || paused) return; const at = ctx.currentTime + 0.004, hz = go ? 1046.5 : 523.3, len = go ? 0.75 : 0.24; note(hz, at, len, LEVEL.count, live.hitBus, 'triangle'); note(hz * 2, at, len * 0.7, LEVEL.count * 0.3, live.hitBus); note(hz / 2, at, len, LEVEL.count * 0.6, live.hitBus); };
+
+  // ---------- The announcer ----------
+  // One word at a time: a new one cuts the old one short, or with `wait` follows it. It goes round the compressor, as the pops do, and the engine steps back.
+  let words = null, talkEnd = 0; const spoken = recording('voices').then(d => { words = d; }).catch(e => console.warn('The announcer did not load:', e));
+  api.spoken = spoken; api.voice = true;
+  api.say = (word, wait = false) => {
+    if (!live || paused || !words || !api.voice || !VOICES.words[word]) return; const [at, n] = VOICES.words[word], now = ctx.currentTime, start = wait ? Math.max(now, talkEnd - 0.45) : now;
+    if (!wait) api.quiet();
+    const b = ctx.createBuffer(1, n, VOICES.rate); b.copyToChannel(words.subarray(at, at + n), 0); const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = b; g.gain.value = LEVEL.voice; s.connect(g); g.connect(live.master);
+    s.onended = () => { s.disconnect(); g.disconnect(); if (talk?.s === s) talk = null; }; s.start(start); talk = { s, g }; talkEnd = start + n / VOICES.rate;
+  };
+  api.quiet = () => { if (!talk) return; talk.g.gain.setTargetAtTime(0, ctx.currentTime, 0.02); talk.s.stop(ctx.currentTime + 0.12); talk = null; talkEnd = 0; };
 
   // ---------- Controls ----------
   api.start = async () => {
