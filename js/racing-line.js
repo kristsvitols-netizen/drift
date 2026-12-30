@@ -39,7 +39,7 @@ export function planLine(track, knots, { grip, brake, power = 95, launch = 6, ro
 }
 // ---------- Drawing ----------
 // A band on the road that shows the line. Its colour compares your speed with the best speed at each place:
-// green means gas, yellow ease off, red brake. So the red always begins where you have to start braking.
+// blue means gas, yellow ease off, red brake. So the red always begins where you have to start braking.
 const SEE = 125;
 export function createRacingLine(track, knots, name, groundY) {
   const plan = planLine(track, knots, SKILL[name](track)), { points, speed, marks } = plan, N = points.length, group = new THREE.Group();
@@ -52,7 +52,7 @@ export function createRacingLine(track, knots, name, groundY) {
   const vertexShader = 'attribute vec3 info; varying vec3 v; void main(){ v = info; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }';
   const fade = `varying vec3 v; uniform float at, going, total; float seen(float s){ float d = mod(s - at + 20., total) - 20.; return smoothstep(2., 7., d) * (1. - smoothstep(${SEE - 45}., ${SEE}., d)); }`;
   const band = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ ...common, vertexShader, fragmentShader: fade + `
-    void main(){ float over = going - v.z; vec3 c = mix(vec3(.02, .72, .16), vec3(1., .62, .02), smoothstep(-1.2, .6, over)); c = mix(c, vec3(1., .035, .02), smoothstep(1., 2.8, over));
+    void main(){ float over = going - v.z; vec3 c = mix(vec3(.02, .3, 1.), vec3(1., .62, .02), smoothstep(-.7, -.3, over)); c = mix(c, vec3(1., .035, .02), smoothstep(1., 2.8, over));
       float arrow = smoothstep(.42, .5, abs(fract((v.y + abs(v.x) * .55) / 2.6) - .5) * 1.9), edge = 1. - smoothstep(.82, 1., abs(v.x));
       gl_FragColor = vec4(c, seen(v.y) * edge * (.42 + .45 * arrow)); }` }));
   band.geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); band.geometry.setAttribute('info', new THREE.Float32BufferAttribute(info, 3)); band.geometry.setIndex(index);
