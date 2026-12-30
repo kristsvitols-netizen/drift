@@ -6,7 +6,7 @@ import { createSpots } from './city-spots.js';
 const $ = id => document.getElementById(id), clamp = (x, a, b) => Math.min(b, Math.max(a, x)), num = n => Math.round(n).toLocaleString('en-US').replace(/,/g, ' ');
 const MEDALS = ['', 'bronze', 'silver', 'gold'], RUN = 90;
 // The colours of each map's card: sky above, sky at the horizon, ground.
-const LOOKS = { city: ['#4b3a68', '#e08a5c', '#3a2b3f'], forest: ['#4a78bd', '#c6d8ee', '#8fa6c4'], lake: ['#0c1b3c', '#1f9d7c', '#23386b'], circuit: ['#3f7fd0', '#a9cdf0', '#5b7a45'], ring: ['#7a4a72', '#ffab5e', '#5a4a2c'], cauldron: ['#7d93a3', '#e3d6b4', '#5f7156'], jumps: ['#1d2a66', '#e0705f', '#3a3350'] };
+const LOOKS = { city: ['#4b3a68', '#e08a5c', '#3a2b3f'], forest: ['#4a78bd', '#c6d8ee', '#8fa6c4'], lake: ['#0c1b3c', '#1f9d7c', '#23386b'], circuit: ['#3f7fd0', '#a9cdf0', '#5b7a45'], ring: ['#7a4a72', '#ffab5e', '#5a4a2c'], cauldron: ['#7d93a3', '#e3d6b4', '#5f7156'], jumps: ['#1d2a66', '#e0705f', '#3a3350'], riga: ['#4f86c6', '#cfe0ef', '#8d6f58'] };
 const CITY = { path: 'M38 8H112M38 24H112M38 40H112M44 3V45M64 3V45M86 3V45M106 3V45', start: '' };
 const MODES = {
   free: { name: 'Free drive', about: id => id === 'city' ? 'No clock and no end. Six marked places have tasks with stars.' : 'No clock and no end. Slide, explore, learn the map.' },

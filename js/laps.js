@@ -17,14 +17,15 @@ export function createLaps(scene, car, track, name) {
   const KEY = KEYS + name;
   const { LEN, START } = track, marks = [.2, .4, .6, .8];         // the lap counts only if these are passed in order
   const { ghost, place } = createGhost(scene, car);
-  let rival = null, guide = null, gain = null, pace = 0, best = null, time = 0, running = false, next = 0, last = null, rec = [], since = 0, before = 0;
+  let rival = null, guide = null, gain = null, pace = 0, paceAt = 0, best = null, time = 0, running = false, next = 0, last = null, rec = [], since = 0, before = 0;
   try { const b = JSON.parse(localStorage.getItem(KEY)); if (b?.time > 20 && Array.isArray(b.path) && b.path.length > 100 && b.path.every(Number.isFinite)) best = b; } catch { /* first visit */ }
   // `guide` is the car that shows the way while there is no best lap to chase; the map sets it.
-  const progress = (x, z) => ((track.locate(x, z).s - START) % LEN + LEN) % LEN / LEN;
+  // Where a street is driven both ways, one place is two places on the lap; `was`, the progress a moment ago, tells which.
+  const progress = (x, z, was) => (((track.follow ? track.follow(x, z, START + was * LEN) : track.locate(x, z)).s - START) % LEN + LEN) % LEN / LEN;
   return {
-    ghost, get best() { return best?.time ?? null; }, get time() { return running ? time : null; }, get last() { return last; }, on: true,
+    ghost, get best() { return best?.time ?? null; }, get at() { return START + before * LEN; }, get time() { return running ? time : null; }, get last() { return last; }, on: true,
     // Another player's lap to chase instead of your own: { time, path, body }, body from createGhost.
-    get rival() { return rival; }, set rival(r) { if (rival && rival !== r) rival.body.ghost.visible = false; rival = r; ghost.visible = false; pace = 0; gain = null; },
+    get rival() { return rival; }, set rival(r) { if (rival && rival !== r) rival.body.ghost.visible = false; rival = r; ghost.visible = false; pace = paceAt = 0; gain = null; },
     set guide(f) { guide = f; },
     // Seconds behind (+) or ahead (−) of the lap being chased at this same place on the track.
     get gain() { return running && (rival ?? best) ? gain : null; },
@@ -32,7 +33,7 @@ export function createLaps(scene, car, track, name) {
     forget() { best = null; last = null; try { localStorage.removeItem(KEY); } catch { /* storage is optional */ } this.stop(); },
     // Returns 'start', 'lap', 'best' or nothing.
     update(dt, x, y, z, h, first) {
-      const p = progress(x, z); let event = null;
+      const p = progress(x, z, before); let event = null;
       if (first) { before = p; return null; }
       if (running) {
         time += dt; since += dt; if (since >= STEP) { since -= STEP; rec.push(x, y, z, h); }
@@ -41,7 +42,7 @@ export function createLaps(scene, car, track, name) {
       if (before > .9 && p < .1) {
         event = 'start';
         if (running && next === marks.length) { last = time; event = 'lap'; if (!best || time < best.time) { event = 'best'; best = { time, path: rec.map(v => Math.round(v * 100) / 100) }; try { localStorage.setItem(KEY, JSON.stringify(best)); } catch { /* storage is optional */ } } }
-        running = true; time = 0; rec = [x, y, z, h]; since = 0; next = 0; pace = 0; gain = null;
+        running = true; time = 0; rec = [x, y, z, h]; since = 0; next = 0; pace = 0; paceAt = 0; gain = null;
       } else if (before < .1 && p > .9) { running = false; }       // backwards over the line
       before = p;
       const f = time / STEP, i = Math.floor(f) * 4, k = f - Math.floor(f), chase = rival ?? best; ghost.visible = false; if (rival) rival.body.ghost.visible = false;
@@ -50,7 +51,7 @@ export function createLaps(scene, car, track, name) {
         (rival ? rival.body.place : place)(g(0), g(1), g(2), chase.path[i + 3] + turn * k, x, z);
       } else if (!chase && this.on && guide) { const q = guide(dt); place(q.x, q.y, q.z, q.h, x, z); }
       if (running && chase) {   // where was that lap when it was here?
-        while ((pace + 1) * 4 < chase.path.length && progress(chase.path[pace * 4], chase.path[pace * 4 + 2]) < p && (pace < 40 || p > .02)) pace++;
+        while ((pace + 1) * 4 < chase.path.length && (paceAt = progress(chase.path[pace * 4], chase.path[pace * 4 + 2], paceAt)) < p && (pace < 40 || p > .02)) pace++;
         gain = time > 2 ? time - pace * STEP : null;
       }
       return event;

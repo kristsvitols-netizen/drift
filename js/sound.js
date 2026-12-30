@@ -21,7 +21,7 @@ const LEVEL = { engine: 0.95, pops: 2.1, squeal: 0.5, scrub: 0.2, road: 0.45, wi
 // A crash sounds of what the car meets: another car, a steel barrier, a house or a tree; lightly (Tap) or hard (Hit). `soft` is snow or a landing.
 const THINGS = ['car', 'rail', 'wall', 'tree'], HITS = [...THINGS.flatMap(k => [k + 'Tap', k + 'Hit']), 'soft'], DRAGS = ['railDrag', 'wallDrag'];
 // How much echo each map gives back, and what you hear when standing still.
-const PLACES = { city: { echo: 0.5, air: 'town' }, forest: { echo: 0.15, air: 'breeze' }, lake: { echo: 0.1, air: 'breeze' }, circuit: { echo: 0.24, air: 'breeze' }, ring: { echo: 0.24, air: 'breeze' }, cauldron: { echo: 0.2, air: 'breeze' }, jumps: { echo: 0.24, air: 'breeze' } };
+const PLACES = { city: { echo: 0.5, air: 'town' }, forest: { echo: 0.15, air: 'breeze' }, lake: { echo: 0.1, air: 'breeze' }, circuit: { echo: 0.24, air: 'breeze' }, ring: { echo: 0.24, air: 'breeze' }, cauldron: { echo: 0.2, air: 'breeze' }, jumps: { echo: 0.24, air: 'breeze' }, riga: { echo: 0.55, air: 'town' } };
 
 // `context` is only for tests: an OfflineAudioContext to render into.
 export function createSound({ onPop = () => {}, context = null } = {}) {

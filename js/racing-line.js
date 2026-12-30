@@ -5,6 +5,8 @@ import { clamp } from './maths.js';
 
 // What a careful driver gets out of the car on each track, in m/s²: `grip(s)` in corners, `brake(s)` when slowing down, `launch` when speeding up.
 export const SKILL = {
+  // The line is laid in the room between the kerbs, not on the pavements.
+  riga: () => ({ grip: () => 7.4, brake: () => 6, launch: 5.4, room: 4.6 }),
   circuit: () => ({ grip: () => 8.8, brake: () => 7.6, launch: 6 }),
   ring: () => ({ grip: () => 8.2, brake: () => 6.9, launch: 6 }),
   // Slower over the ramp: about 90 km/h is enough for a long jump and still lands on the road.
