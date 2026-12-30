@@ -11,7 +11,9 @@ const firing = rpm => { let i = 0; while (i < FIRING.length - 2 && rpm > FIRING[
 const SPARE = [850, 1350, 2050, 2950, 3950, 5050, 6200];
 async function recording(name) {
   const get = import.meta.url, r = await fetch(new URL(`../snd/${name}.wav`, get)); if (!r.ok) throw new Error(`${name}: ${r.status}`);
-  const all = new Int16Array(await r.arrayBuffer(), 44), out = new Float32Array(all.length); for (let i = 0; i < all.length; i++) out[i] = all[i] / 32768; return out;
+  const file = await r.arrayBuffer(), look = new DataView(file); let at = 12, size = 0;
+  while (at + 8 <= file.byteLength) { size = look.getUint32(at + 4, true); if (look.getUint32(at) === 0x64617461) break; at += 8 + size + (size & 1); }       // the part named 'data'; there can be others
+  const all = new Int16Array(file.slice(at + 8, at + 8 + size)), out = new Float32Array(all.length); for (let i = 0; i < all.length; i++) out[i] = all[i] / 32768; return out;
 }
 // How loud each part is in the mix.
 const LEVEL = { engine: 0.95, pops: 2.1, squeal: 0.5, scrub: 0.3, road: 0.45, wind: 0.22, spray: 0.35, whine: 0.075, starter: 0.5, hit: 1, cone: 0.6, light: 0.6, crash: 0.85, smash: 1, soft: 0.95, click: 0.22,
