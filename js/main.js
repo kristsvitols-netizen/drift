@@ -221,6 +221,11 @@ function setAid(k) { aids[k] = !aids[k]; showAids(); note(`${AIDS[k]} ${aids[k] 
 for (const k in aids) $('aid-' + k).addEventListener('click', e => { setAid(k); e.currentTarget.blur(); });
 function mute() { const m = sound?.toggleMute(); $('mute').textContent = m ? 'Sound off' : 'Sound on'; $('mute').setAttribute('aria-pressed', String(!m)); note(m ? 'Sound off' : 'Sound on'); }
 $('mute').addEventListener('click', e => { mute(); e.currentTarget.blur(); });
+// The announcer can be turned off by itself; the words on the screen stay.
+let voice = true; try { voice = localStorage.getItem('drift-voice') !== 'off'; } catch { /* storage is optional */ }
+function setVoice(on) { voice = on; if (sound) { sound.voice = on; if (!on) sound.quiet(); } $('voice').setAttribute('aria-pressed', String(on)); $('voice').lastElementChild.textContent = on ? 'On' : 'Off'; }
+setVoice(voice);
+$('voice').addEventListener('click', e => { setVoice(!voice); if (voice) sound?.say('nice'); note(`Announcer ${voice ? 'on' : 'off'}`); try { localStorage.setItem('drift-voice', voice ? 'on' : 'off'); } catch { /* storage is optional */ } e.currentTarget.blur(); });
 let volume = 0.8; try { const v = parseFloat(localStorage.getItem('drift-volume')); if (v >= 0 && v <= 1) volume = v; } catch { /* storage is optional */ }
 const setVolume = v => { volume = v; sound?.setVolume(v); $('o-volume').textContent = Math.round(v * 100) + '%'; };
 $('volume').value = volume; setVolume(volume);
