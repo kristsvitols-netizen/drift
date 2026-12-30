@@ -4,6 +4,7 @@ import { Pile, rgb } from './city-mesh.js';
 import { billboards } from './brand.js';
 import { Walls, facadeMaterial, STYLE, FLOOR, GROUND, baysOf } from './city-facade.js';
 import { XS, ZS, HALF, KERB, EDGE, ROUND, PLAZA, SPAWN, blocks, strips, raised, outline, outerOutline, groundY, rnd, rnd as cityRandom, range, pick } from './city-plan.js';
+import { SPOTS } from './city-spots.js';
 export { SPAWN };
 
 const INSET = 5.6, DEPTH = 14;                        // pavement width and building depth
@@ -254,6 +255,7 @@ function minimap(ctx, size) {
   ctx.clearRect(0, 0, size, size); ctx.fillStyle = '#8d8792'; ctx.beginPath(); outerOutline().forEach(([x, z], k) => k ? ctx.lineTo(X(x), Z(z)) : ctx.moveTo(X(x), Z(z))); ctx.closePath(); ctx.fill();
   ctx.fillStyle = '#3a2c44'; for (const b of raised) { ctx.beginPath(); outline(b).forEach(([x, z], k) => k ? ctx.lineTo(X(x), Z(z)) : ctx.moveTo(X(x), Z(z))); ctx.closePath(); ctx.fill(); }
   ctx.fillStyle = '#5c7a4a'; ctx.beginPath(); ctx.arc(X(ROUND.x), Z(ROUND.z), ROUND.inner * scale, 0, 7); ctx.fill();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = `${size * .085}px sans-serif`; ctx.fillStyle = '#5fe0d8'; for (const s of SPOTS) ctx.fillText('★', X(s.at[0]), Z(s.at[1]));
   return { scale, ox, oy };
 }
 
