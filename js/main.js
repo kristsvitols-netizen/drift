@@ -9,6 +9,7 @@ import { createRacingLine } from './racing-line.js';
 import { buildCar } from './car.js';
 import { buildTourneo } from './car-tourneo.js';
 import { buildE36 } from './car-e36.js';
+import { buildT2 } from './car-t2.js';
 import { createTogether } from './together.js';
 import { createReflections } from './reflections.js';
 import { createFlames } from './flames.js';
@@ -24,7 +25,7 @@ const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: false, 
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(56, 1, 0.1, 1600);
 const lamps = [];
 // The cars are built when first chosen, then kept. `model` is the one being driven.
-const CARS = { e46: { name: 'E46 Compact', voice: [1, 1], build: buildCar, wheel: .31, box: [1, 1.5, -2.32, 2.12], size: { half: .86, front: 2.05, back: -2.17 } }, tourneo: { name: 'Tourneo Connect', voice: [.74, .6], build: buildTourneo, wheel: .33, box: [1.12, 1.95, -2.42, 2.32], size: { half: .92, front: 2.2, back: -2.3 } }, e36: { name: 'E36 Touring', voice: [.95, .95], build: buildE36, wheel: .317, box: [1.0, 1.47, -2.44, 2.2], size: { half: .85, front: 2.11, back: -2.32 } } };
+const CARS = { e46: { name: 'E46 Compact', voice: [1, 1], build: buildCar, wheel: .31, box: [1, 1.5, -2.32, 2.12], size: { half: .86, front: 2.05, back: -2.17 } }, tourneo: { name: 'Tourneo Connect', voice: [.74, .6], build: buildTourneo, wheel: .33, box: [1.12, 1.95, -2.42, 2.32], size: { half: .92, front: 2.2, back: -2.3 } }, e36: { name: 'E36 Touring', voice: [.95, .95], build: buildE36, wheel: .317, box: [1.0, 1.47, -2.44, 2.2], size: { half: .85, front: 2.11, back: -2.32 } }, t2: { name: 'VW T2', voice: [.68, .5], build: buildT2, wheel: .33, box: [1.02, 2.05, -2.38, 2.36], size: { half: .87, front: 2.22, back: -2.25 } } };
 let carId = 'e46'; try { const saved = localStorage.getItem('drift-car'); if (Object.hasOwn(CARS, saved)) carId = saved; } catch { /* storage is optional */ }
 let model = null, flames = null, reflections = null;
 const smoke = createSmoke(scene), skids = createSkids(scene);
