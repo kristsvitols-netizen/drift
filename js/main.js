@@ -59,6 +59,7 @@ const MAPS = {
   ring: { name: 'Rocket Bean Ring', build: group => circuit(group, 'ring') },
   cauldron: { name: 'Raganas katls', build: group => circuit(group, 'cauldron') },
   jumps: { name: 'Jump park', build: group => circuit(group, 'jumps') },
+  bikernieki: { name: 'Biķernieki', build: group => circuit(group, 'bikernieki') },
   riga: { name: 'Riga streets', build: async group => (await import('./riga.js')).buildRiga(group, { groundMaterial: createGroundMaterial(), pavementMaterial: createPavementMaterial() }) },
 };
 // The start screen has a place of its own: the car in front of the roastery. The chosen map is loaded meanwhile, but not shown.

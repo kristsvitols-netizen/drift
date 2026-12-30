@@ -3,8 +3,8 @@
 import { clamp, lerp, sm, fbm } from './maths.js';
 import { trackLine } from './track-line.js';
 
-export function makePlan({ points: PTS, start: START, bounds, area = 0, terrain = null, jump = null, jumps = jump ? [jump] : [], name = 'circuit', stands = [] }) {
-const HALF = 8.5, KERB = 1.25;                  // half the width of the asphalt, and how wide a kerb is
+export function makePlan({ points: PTS, start: START, bounds, area = 0, terrain = null, jump = null, jumps = jump ? [jump] : [], name = 'circuit', stands = [], half = 8.5, pines = false }) {
+const HALF = half, KERB = 1.25;                  // half the width of the asphalt, and how wide a kerb is
 const T = trackLine(PTS, 60, area);
 const { PATH, N, LEN, DS, wrap, pathAt, dirAt, beside, bendAt, locate } = T;
 
@@ -81,5 +81,5 @@ function barrier(s, side, off = 0) {
   for (let r = 0; r < 6; r++) { const v = outside(x, z) - .35 - off, gx = (outside(x + .3, z) - outside(x - .3, z)) / .6, gz = (outside(x, z + .3) - outside(x, z - .3)) / .6, g = Math.max(.5, gx * gx + gz * gz); x -= clamp(v * gx / g, -1, 1); z -= clamp(v * gz / g, -1, 1); }
   return [x, z];
 }
-return { NAME: name, AREA: area, RAMPS, STANDS: [START + 14, ...stands], HILLS: !!terrain || !!jumps.length, HALF, KERB, PATH, N, LEN, DS, wrap, pathAt, dirAt, beside, bendAt, locate, kerbAt, kerbY, edgeAt, gravelAt, lineAt, outside, groundY, base, roadY, rampY, onRamp, inGap, inFlight, land, under, START, SPAWN, BOUNDS, barrier, BEND, KL, KR, EL, ER };
+return { NAME: name, AREA: area, RAMPS, STANDS: [START + 14, ...stands], PINES: pines, HILLS: !!terrain || !!jumps.length, HALF, KERB, PATH, N, LEN, DS, wrap, pathAt, dirAt, beside, bendAt, locate, kerbAt, kerbY, edgeAt, gravelAt, lineAt, outside, groundY, base, roadY, rampY, onRamp, inGap, inFlight, land, under, START, SPAWN, BOUNDS, barrier, BEND, KL, KR, EL, ER };
 }

@@ -4,6 +4,7 @@ import { surface, noiseTex } from './surfaces.js';
 import { Pile, rgb } from './city-mesh.js';
 import { buildTrees, trafficCones } from './city.js';
 import { clamp, lerp, rnd } from './maths.js';
+import { buildPines } from './pines.js';
 import { railBoards, billboards, logoLine, paint as picture, BLACK, COPPER, CREAM } from './brand.js';
 
 // `C` is a plan made by circuit-kit.js.
@@ -67,7 +68,7 @@ function kerbs(group) {
 // ---------- Grass and gravel ----------
 const BOX = C.AREA ? { x0: C.BOUNDS.x0 - 20, z0: C.BOUNDS.z0 - 20, w: C.BOUNDS.x1 - C.BOUNDS.x0 + 40, h: C.BOUNDS.z1 - C.BOUNDS.z0 + 40 } : { x0: -250, z0: -190, w: 500, h: 384 };      // the area the picture of the track covers, in metres
 function plan() {                                       // distance to the road, gravel, distance past the barrier, mowing stripes
-  const W = C.AREA ? Math.round(BOX.w / .55) : 1000, H = C.AREA ? Math.round(BOX.h / .55) : 768, d = new Uint16Array(W * H * 4), half = THREE.DataUtils.toHalfFloat;
+  const cell = C.AREA > 600 ? .9 : .55, W = C.AREA ? Math.round(BOX.w / cell) : 1000, H = C.AREA ? Math.round(BOX.h / cell) : 768, d = new Uint16Array(W * H * 4), half = THREE.DataUtils.toHalfFloat;
   for (let j = 0, k = 0; j < H; j++) for (let i = 0; i < W; i++, k += 4) {
     const x = BOX.x0 + (i + .5) * BOX.w / W, z = BOX.z0 + (j + .5) * BOX.h / H, l = locate(x, z), a = Math.abs(l.d);
     d[k] = half(a); d[k + 1] = half(a > HALF && a < 30 ? C.gravelAt(l.s, l.d) : 0); d[k + 2] = half(a - C.edgeAt(l.s, l.d)); d[k + 3] = half(1);
@@ -81,16 +82,21 @@ function land(group) {
     vec4 big = texture2D(noiseTex, w / 61.), mid = texture2D(noiseTex, w / 8.3), sm1 = mix(texture2D(noiseTex, w / 1.7), texture2D(noiseTex, mat2(.8, .6, -.6, .8) * w / 4.3 + .2), .5), stone = texture2D(stoneTex, w / 1.6); float near = exp(-length(vViewPosition) * .035);
     float gravel = smoothstep(.38, .62, pl.g + (sm1.g - .5) * .5), wild = smoothstep(0., 6., pl.b), mow = step(.5, fract(pl.r / 4.4)) * (1. - wild);
     vec3 grass = mix(vec3(.050, .078, .020), vec3(.105, .115, .034), big.g * .55 + mid.r * .45); grass = mix(grass, vec3(.165, .135, .060), .55 * smoothstep(.55, .85, big.b * .6 + mid.g * .4));
-    grass *= mix(1., (.55 + .9 * sm1.b) * (.7 + .6 * sm1.r), wNoise * (.4 + .6 * near)) * (.92 + .16 * mow); grass = mix(grass, grass * vec3(.70, .74, .66), wild * .6);
+    grass *= mix(1., (.55 + .9 * sm1.b) * (.7 + .6 * sm1.r), wNoise * (.4 + .6 * near)) * (.92 + .16 * mow); grass = ${C.PINES ? 'mix(grass, mix(vec3(.115, .078, .040), vec3(.070, .082, .026), smoothstep(.35, .7, big.r * .5 + mid.b * .5)) * (.6 + .8 * sm1.b), wild * .85)' : 'mix(grass, grass * vec3(.70, .74, .66), wild * .6)'};
     float dust = (1. - smoothstep(${GL(HALF + .2)}, ${GL(HALF + 1.7)}, pl.r + (mid.g - .5) * 1.4)); grass = mix(grass, vec3(.130, .105, .072), dust * .75 * wNoise);
     vec3 pebble = vec3(.40, .315, .215) * mix(1., (.75 + .4 * mid.g) * (.45 + .95 * stone.a) , wNoise); float rake = sin(pl.r * 9. + mid.r * 3.) * near; pebble *= 1. + .10 * rake * wNormal;
     diffuseColor.rgb *= mix(grass, pebble, gravel);`, `
     { vec2 e = mix((sm1.rg - .5) * 1.7 + (texture2D(noiseTex, w / .53).rg - .5) * 1.6 * near, (stone.rg * 2. - 1.) * 1.3 * near + vec2((sm1.r - .5) * .5), gravel) * wNormal; vec3 g = normalize(vWN), n = normalize(g + vec3(e.x, 0., e.y)); normal = normalize((viewMatrix * vec4(n, 0.)).xyz); }`, 'roughnessFactor = .95;', `
     { vec3 toEye = normalize(cameraPosition - vW); outgoingLight += (1. - gravel) * diffuseColor.rgb * vec3(1.5, .95, .35) * skyWarm * pow(max(dot(-toEye, skySun), 0.), 4.) * .9; outgoingLight += lampLight(vW) * diffuseColor.rgb; }`,
     { uniforms: { planTex: { value: plan() } }, fragHead: '\nuniform sampler2D planTex;' });
-  const S = C.HILLS ? 3.5 : 5, NX = C.AREA ? Math.round(2 * (C.AREA + 20) / S) + 1 : 151, NZ = C.AREA ? NX : 137, P = new Float32Array(NX * NZ * 3), I = [];
+  const S = C.AREA > 600 ? 4 : C.HILLS ? 3.5 : 5, NX = C.AREA ? Math.round(2 * (C.AREA + 20) / S) + 1 : 151, NZ = C.AREA ? NX : 137, P = new Float32Array(NX * NZ * 3), I = [];
   for (let j = 0, k = 0; j < NZ; j++) for (let i = 0; i < NX; i++, k++) { const x = (i - (NX - 1) / 2) * S, z = (j - (NZ - 1) / 2) * S, l = locate(x, z); P.set([x, C.base(x, z, l) + C.land(x, z, Math.abs(l.d) - C.edgeAt(l.s, l.d)) - .012, z], k * 3); if (i < NX - 1 && j < NZ - 1) I.push(k, k + NX, k + 1, k + 1, k + NX, k + NX + 1); }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setIndex(I); g.computeVertexNormals(); mesh(group, g, m, { ground: true });
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setIndex(I); g.computeVertexNormals(); if (C.AREA <= 600) { mesh(group, g, m, { ground: true }); return; }
+  // A big area in squares that share their points, so those out of sight are not drawn.
+  const Q = 40; for (let j0 = 0; j0 < NZ - 1; j0 += Q) for (let i0 = 0; i0 < NX - 1; i0 += Q) {
+    const J = [], box = new THREE.Box3(), p = V(0, 0, 0); for (let j = j0; j < Math.min(NZ - 1, j0 + Q); j++) for (let i = i0; i < Math.min(NX - 1, i0 + Q); i++) { const k = j * NX + i; J.push(k, k + NX, k + 1, k + 1, k + NX, k + NX + 1); for (const q of [k, k + NX + 1]) box.expandByPoint(p.fromArray(P, q * 3)); }
+    const t = new THREE.BufferGeometry(); t.setAttribute('position', g.attributes.position); t.setAttribute('normal', g.attributes.normal); t.setIndex(J); t.boundingBox = box; t.boundingSphere = box.getBoundingSphere(new THREE.Sphere()); mesh(group, t, m, { ground: true });
+  }
 }
 // Tufts of grass beside the road, only drawn near the car.
 function tufts(group) {
@@ -126,11 +132,12 @@ function barriers(group) {
 }
 
 // ---------- Start gantry, pits, grandstand, boards, lights ----------
-function buildings(group, lamps, boxes) {
+function buildings(group, lamps, boxes, signs) {
   const std = o => new THREE.MeshStandardMaterial({ roughness: .75, ...o }), paint = std({ vertexColors: true, side: THREE.DoubleSide }), R = rnd(77);
   const place = (s, d, face = 0) => { const o = new THREE.Group(), [x, z] = beside(s, d), [tx, tz] = dirAt(s); o.position.set(x, C.base(x, z), z); o.rotation.y = Math.atan2(tx, tz) + face; group.add(o); return o; };   // z runs along the track, x to the left
   const add = (p, g, m, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; p.add(o); return o; };
-  const solid = (s, d, w, l) => { const pts = [[-w, -l], [w, -l], [w, l], [-w, l]].map(([a, b]) => { const [x, z] = beside(s + b, d + a); return [x, z]; }); boxes.push({ x0: Math.min(...pts.map(p => p[0])), x1: Math.max(...pts.map(p => p[0])), z0: Math.min(...pts.map(p => p[1])), z1: Math.max(...pts.map(p => p[1])) }); };
+  // Boxes follow the compass, so along a straight that runs at an angle a long building is made of short ones.
+  const solid = (s, d, w, l) => { const n = Math.min(...dirAt(s).map(Math.abs)) < .06 ? 1 : Math.ceil(l / 3); for (let k = 0; k < n; k++) { const m = -l + (2 * k + 1) * l / n, pts = [[-w, -l / n], [w, -l / n], [w, l / n], [-w, l / n]].map(([a, b]) => beside(s + m + b, d + a)); boxes.push({ x0: Math.min(...pts.map(p => p[0])), x1: Math.max(...pts.map(p => p[0])), z0: Math.min(...pts.map(p => p[1])), z1: Math.max(...pts.map(p => p[1])) }); } };
   // Gantry over the line, readable as you drive towards it.
   { const g = place(START + .8, 0), p = new Pile(), W = HALF + 5.9, grey = rgb(0x2a2d33);
     for (const k of [-1, 1]) { p.box(k * W - .28, k * W + .28, 0, 7.6, -.28, .28, grey); p.box(k * W - .55, k * W + .55, 0, .35, -.55, .55, rgb(0x77736c)); }
@@ -165,7 +172,7 @@ function buildings(group, lamps, boxes) {
   // Big Rocket Bean boards behind the rail where a corner begins, turned to the cars that come up to it.
   { const list = []; let last = -200; for (let i = 0; i < N; i++) { const s = i * DS; if (Math.abs(C.BEND[i]) < 1 / 75 || s - last < 130 || Math.abs(s - START) < 90) continue;
       const side = -Math.sign(C.BEND[i]), t = s + 26, d = C.edgeAt(t, side) + 5, [x, z] = beside(t, side * d), [fx, fz] = pathAt(s - 45); if (C.outside(x, z) < 3) continue; last = s; list.push([x, C.groundY(x, z), z, Math.atan2(fx - x, fz - z)]); }
-    billboards(group, list); }
+    billboards(group, list); signs.push(...list); }
   for (const j of C.RAMPS) { ramp(j, group, std, place, add); if (j.gap) vans(j, group, std); }
 }
 // A jump: black sides with copper edges, arrows on the way up and an arch with its name.
@@ -230,11 +237,11 @@ function minimap(ctx, size) {
 
 return async function build(group) {
   const lamps = [], boxes = [], pause = () => new Promise(r => setTimeout(r));     // short pauses keep the page alive while it builds
-  asphalt(group); kerbs(group); await pause(); land(group); await pause(); const grass = tufts(group); await pause(); barriers(group); await pause(); buildings(group, lamps, boxes); woods(group);
+  asphalt(group); kerbs(group); await pause(); land(group); await pause(); const grass = tufts(group); await pause(); barriers(group); await pause(); const signs = []; buildings(group, lamps, boxes, signs); if (C.PINES) await pause(); const forest = C.PINES ? buildPines(group, C, signs) : (woods(group), null);
   // Cones mark where to turn in, just off the outside of the road.
   const at = []; for (let i = 0, was = false; i < N; i++) { const now = Math.abs(C.BEND[i]) > 1 / 50; if (now && !was) for (let k = 0; k < 4; k++) at.push(beside(i * DS - 14 + k * 3.2, -Math.sign(C.BEND[i]) * (HALF + 1.9))); was = now; }
   const coneMesh = trafficCones(at.length); group.add(coneMesh);
   return { boxes, circles: [], cones: at.map(([x, z]) => ({ x, z, home: [x, z] })), coneMesh, lamps, groundY, bounds: C.BOUNDS, minimap, spawn: C.SPAWN,
-    dry: true, hills: C.HILLS, crowds: C.STANDS.map(s => beside(s, HALF + 12)), under: C.under, outside: C.outside, track: C, mirrorNear: () => false, update(dt, x, z) { grass(x, z); } };
+    dry: true, hills: C.HILLS, crowds: C.STANDS.map(s => beside(s, HALF + 12)), under: C.under, outside: C.outside, track: C, mirrorNear: () => false, update(dt, x, z) { grass(x, z); forest?.(x, z); } };
 }
 }

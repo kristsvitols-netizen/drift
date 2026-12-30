@@ -1,6 +1,7 @@
 // What changed, newest first. Add an entry with every update: the start screen shows the first one's date,
 // and lights up for players who have not seen it yet.
 export const NEWS = [
+  { id: 16, date: '30 December 2026', items: ['New map: Biķernieki. The big 5.5 km lap of the real race track in Riga, up and down through the pine forest'] },
   { id: 15, date: '30 December 2026', items: ['Riga streets: about 80 houses now look like the real ones, among them Origo, the corner of Matīsa and Čaka iela and Valmieras iela 28, and the others suit their street'] },
   { id: 14, date: '30 December 2026', items: ['New map: Riga streets. A 5.3 km lap from Origo along Valmieras iela to the triangle at Tallinas iela, and back by Matīsa, Čaka and Marijas iela'] },
   { id: 13, date: '30 December 2026', items: ['Shared records: see the best laps and drift points of everyone who plays', 'Race the ghost of another player\'s best lap, also when they are away'] },
