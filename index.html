@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>E46 Compact city drift</title>
-<meta name="claude:search" content="A 3D car drifting game in the browser. Four cars with Rocket Bean ads: a blue E46 Compact, an E36 Touring, a black Ford Tourneo Connect and a red VW T2 bus. Seven maps: a city with drift tasks, a snowy forest, a frozen lake, a race track, Rocket Bean Ring, hilly Raganas katls and a Jump park. Cars dent in crashes. Driver's seat view, free driving, lap runs, drift runs and drift laps with points, a ghost, a racing line, and online races for up to four players. Keyboard, touch or game controller. Similar to an arcade drift or street racing game.">
+<meta name="claude:search" content="A 3D car drifting game in the browser. Four cars with Rocket Bean ads: a blue E46 Compact, an E36 Touring, a black Ford Tourneo Connect and a red VW T2 bus. Eight maps: a city with drift tasks, the real streets of central Riga, a snowy forest, a frozen lake, a race track, Rocket Bean Ring, hilly Raganas katls and a Jump park. Cars dent in crashes. Driver's seat view, free driving, lap runs, drift runs and drift laps with points, a ghost, a racing line, and online races for up to four players. Keyboard, touch or game controller. Similar to an arcade drift or street racing game.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link href="https://fonts.googleapis.com/css2?family=Saira:ital,wdth,wght@0,75..100,400..800;1,75..100,700..800&display=swap" rel="stylesheet">
 <style>
@@ -25,7 +25,7 @@ kbd{font:600 14px/1 Saira,system-ui,sans-serif;padding:3px 7px;border-radius:4px
 .pick{display:grid;gap:8px}.pick button{background:#2a1f33e6;border:2px solid transparent}.pick button:hover{background:var(--lift)}.pick [aria-pressed=true]{border-color:var(--fire);background:var(--lift)}
 #cars{grid-template-columns:1fr 1fr}#hurt{position:fixed;left:calc(20px + var(--l));bottom:calc(182px + var(--b));display:flex;gap:12px;align-items:center;font-size:15px;background:#2a1f33c8}#hurt b{color:#ffd2a8}#hurt.bad{background:#7a1f14d9}#lap-drift{font-weight:700}#lap-drift:empty{display:none!important}.pick button{padding:0 8px}#modes{grid-template-columns:repeat(4,1fr)}#modes button{padding:0 4px}
 #aim{display:grid;gap:8px}#rounds{grid-template-columns:repeat(3,1fr)}#rounds button{min-height:40px}#news-btn{justify-self:start;background:none;padding:0;min-height:32px;font-size:15px;font-weight:500;color:var(--soft);text-align:left;text-decoration:underline;text-underline-offset:3px}#news-btn.new{color:#ffc9a8;font-weight:700}#news ul{margin:0 0 8px;padding-left:20px}#news li{margin-bottom:6px}
-#maps{grid-template-columns:repeat(4,minmax(0,1fr))}#maps [data-map=jumps]{grid-column:span 2}
+#maps{grid-template-columns:repeat(4,minmax(0,1fr))}
 #maps button{position:relative;padding:8px 10px;text-align:left;display:grid;align-content:space-between;min-height:112px;overflow:hidden;font-size:15px;line-height:1.15;background:linear-gradient(var(--sky1),var(--sky2) 74%,var(--land) 75%);text-shadow:0 1px 6px #000a}
 #maps button:hover{filter:brightness(1.15)}#maps svg{position:absolute;right:6px;top:38px;bottom:30px;width:60%;height:calc(100% - 68px);fill:none;stroke-linejoin:round;stroke-linecap:round;filter:drop-shadow(0 1px 3px #0008)}
 #maps small{font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;display:flex;align-items:center;gap:6px;min-height:18px}

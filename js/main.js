@@ -58,6 +58,7 @@ const MAPS = {
   ring: { name: 'Rocket Bean Ring', build: group => circuit(group, 'ring') },
   cauldron: { name: 'Raganas katls', build: group => circuit(group, 'cauldron') },
   jumps: { name: 'Jump park', build: group => circuit(group, 'jumps') },
+  riga: { name: 'Riga streets', build: async group => (await import('./riga.js')).buildRiga(group, { groundMaterial: createGroundMaterial(), pavementMaterial: createPavementMaterial() }) },
 };
 // The start screen has a place of its own: the car in front of the roastery. The chosen map is loaded meanwhile, but not shown.
 const home = new THREE.Group(); home.userData.lamps = buildRoastery(home).lamps; scene.add(home);
@@ -218,7 +219,7 @@ const ZERO = { steer: 0, gas: 0, brake: 0, hand: false, clutch: false };
 const air = { y: 0, vy: 0, up: 0, ground: 0 };
 // On a track the car goes back on the road where it is, still rolling, and the lap goes on.
 function reset(fresh = false) {
-  const T = city.track, here = T && !fresh && started ? T.locate(car.x, car.z).s : null;
+  const T = city.track, here = T && !fresh && started ? (T.follow ? T.follow(car.x, car.z, laps?.at).s : T.locate(car.x, car.z).s) : null;
   if (here !== null) { const [x, z] = T.pathAt(here), [tx, tz] = T.dirAt(here); car = createCar(x, z, Math.atan2(tx, tz)); car.u = 8; car.wheel = car.back = 8 / CAR.wheelR; car.gear = 1; }
   else { const p = gridPlace(city, together.slot); car = createCar(p.x, p.z, p.h); laps?.stop(); lapFirst = true; damage.repair(); chips.clear(); }
   line?.restart(); camYaw = car.h; lean = { roll: 0, pitch: 0 }; Object.assign(air, { y: city.snow || city.hills ? level(car.x, car.z).y : 0, vy: 0, up: 0 }); air.ground = air.y; if (here !== null) return;
@@ -351,6 +352,7 @@ const DT = 1 / 480;
 let left = 0, last = performance.now(), puffs = 0, shown = {};
 function text(id, v) { if (shown[id] !== v) { shown[id] = v; $(id).textContent = v; } }
 // Snow grips less than tarmac and ice less than snow. Over a crest the car can leave the ground, and then nothing grips.
+let street = '';                                     // the street the car is in, on a map with real streets
 let steps = 0;                                       // counted across frames, so fast screens check walls just as often
 const now = {}; let lapFirst = true, deep = 0;
 // Take-off follows the smooth line of the road. The lumps of snow beside it only rock the car: they must never throw it up.
@@ -529,6 +531,7 @@ function draw(dt, input) {
     if (shown.advice !== now) { shown.advice = now; for (const e of $('legend').children) e.classList.toggle('on', e.dataset.do === now); }
   }
   if (laps) { laps.on = aids.ghost && !together.race; if (started) lapEvent(laps.update(dt, car.x, lift.y, car.z, car.h, lapFirst)); lapFirst = false; showLap(); }
+  if (started && city.track?.streetAt) { const s = city.track.streetAt(laps.at); if (s !== street) { street = s; note(s, 2200); } } else street = '';
   together.update(dt, (...a) => smoke.puff(a[0], a[1], a[2], a[3], a[4], a[5]));
   reflections.update();
   graphics.render(dt, { car, carObject: model.car, box: CARS[carId].box, lights: 1, onMirror: city.onMirror, mirrored: !city.mirrorNear || city.mirrorNear(camera.position.x, camera.position.z) }); skids.flushed();
@@ -574,7 +577,7 @@ function frame(now) {
 }
 const together = createTogether({
   raced: (...a) => flow.raced(...a), scene, hide: hideFromPaint, cars: CARS, maps: MAPS, note, go: useMap, clock: clockText, shoved, look: () => reflections.map, beep: go => sound?.count(go),
-  where() { if (!car || !city) return { map: null }; const s = Math.sin(car.h), c = Math.cos(car.h), T = city.track; return { map: mapId, car: carId, track: !!T, part: T ? ((T.locate(car.x, car.z).s - T.START) % T.LEN + T.LEN) % T.LEN / T.LEN : 0,
+  where() { if (!car || !city) return { map: null }; const s = Math.sin(car.h), c = Math.cos(car.h), T = city.track; return { map: mapId, car: carId, track: !!T, part: T ? (((T.follow ? T.follow(car.x, car.z, laps?.at) : T.locate(car.x, car.z)).s - T.START) % T.LEN + T.LEN) % T.LEN / T.LEN : 0,
     x: car.x, y: lift.y, z: car.z, h: car.h, pitch: lift.pitch + lean.pitch, roll: lift.roll + lean.roll, steer: car.steer, u: car.u, vx: s * car.u + c * car.v, vz: c * car.u - s * car.v, r: car.r, slip: car.rearSlip, brake: model.glow.value > .5, dents: [damage.repairs, damage.count, damage.log] }; },
   // Everybody in their own painted box behind the line.
   line() { flow.race(); if (!started) wake(); reset(true); },

@@ -3,12 +3,12 @@ import * as THREE from 'three';
 import { Pile, rgb } from './city-mesh.js';
 import { billboards } from './brand.js';
 import { Walls, facadeMaterial, STYLE, FLOOR, GROUND, baysOf } from './city-facade.js';
-import { XS, ZS, HALF, KERB, EDGE, ROUND, PLAZA, SPAWN, blocks, strips, raised, outline, outerOutline, groundY, rnd, rnd as cityRandom, range, pick } from './city-plan.js';
+import { XS, ZS, HALF, KERB, EDGE, ROUND, PLAZA, SPAWN, blocks, strips, raised, outline, outerOutline, groundY, groundY as cityGround, rnd, rnd as cityRandom, range, pick } from './city-plan.js';
 import { SPOTS } from './city-spots.js';
 export { SPAWN };
 
 const INSET = 5.6, DEPTH = 14;                        // pavement width and building depth
-const SIGNS = [['Mokka & Milk', '#ffb45c'], ['LUMINA BAR', '#ff4f6d'], ['Vinyl 46', '#62d2ff'], ['Pasta Vento', '#ffd36b'], ['Hotel Aurelia', '#ffe9c4'], ['NOODLE HAUS', '#ff6a3a'],
+export const SIGNS = [['Mokka & Milk', '#ffb45c'], ['LUMINA BAR', '#ff4f6d'], ['Vinyl 46', '#62d2ff'], ['Pasta Vento', '#ffd36b'], ['Hotel Aurelia', '#ffe9c4'], ['NOODLE HAUS', '#ff6a3a'],
   ['Kiosk 24', '#7dffb0'], ['Studio Nord', '#cfe4ff'], ['Bakery Zelta', '#ffc27a'], ['Garage Sixline', '#ff5038'], ['Book Fox', '#9fe0c8'], ['TANGO', '#ff5fb0'],
   ['Optika Lunet', '#8ec5ff'], ['Bloom & Stem', '#a8f08a'], ['Pixel Arcade', '#b58bff'], ['Apteka Verde', '#58f29a']];
 const STONE = [0xb9a27e, 0xc9b48f, 0x9c8a78, 0xb38a62, 0xa8a49a, 0xc2a79a, 0x8e9a94], BRICK = [0x7a3a28, 0x8a4a32, 0x6b3a30], PANEL = [0x8d8f92, 0x5d6268, 0xa39d92], ROOF = [0x5a2d22, 0x2f3338, 0x4a2a24, 0x3a3d42];
@@ -272,7 +272,7 @@ function buildWater(scene) {
   const quay = new THREE.Mesh(new THREE.PlaneGeometry(1800, 1.8).rotateY(Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x4a443e, roughness: 1 })); quay.position.set(EDGE.x1 + .52, -.85, 0); scene.add(quay);
 }
 
-function signGeometry(signs) {
+export function signGeometry(signs) {
   const p = [], n = [], uv = [], idx = [];
   signs.forEach(([x, y, z, ry, w, id], k) => {
     const c = Math.cos(ry), s = Math.sin(ry), hw = w / 2, hh = Math.min(.36, w / 8 * 1.05), u0 = (id % 2) / 2, v1 = 1 - (id >> 1) / 8;
@@ -281,7 +281,7 @@ function signGeometry(signs) {
   });
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); return g;
 }
-function signMaterial() {
+export function signMaterial() {
   const c = document.createElement('canvas'); c.width = c.height = 1024; const g = c.getContext('2d');
   SIGNS.forEach(([name, col], i) => {
     const x = (i % 2) * 512, y = (i >> 1) * 128; g.fillStyle = i % 3 === 1 ? '#1a1012' : '#0c0f12'; g.fillRect(x, y, 512, 128);
@@ -327,7 +327,7 @@ function treeParts(rnd) {
   return { leaf, mat, trunkGeo: wood.geometry(), bark: new THREE.MeshStandardMaterial({ color: 0x3a2b20, roughness: 1 }) };
 }
 
-function buildParked(scene, cars) {
+export function buildParked(scene, cars, groundY = cityGround) {
   const shape = pts => new THREE.Shape(pts.map(q => new THREE.Vector2(...q)));
   const slab = (pts, w, b) => { const g = new THREE.ExtrudeGeometry(shape(pts), { depth: w - 2 * b, bevelSize: b, bevelThickness: b, bevelSegments: 1, curveSegments: 4 }); g.translate(0, 0, b - w / 2); g.rotateY(-Math.PI / 2); return g; };
   const I = new THREE.Matrix4(), paint = new Pile(), dark = new Pile(), lean = g => { const q = g.attributes.position; for (let i = 0; i < q.count; i++) { q.setX(i, q.getX(i) * (1 - Math.max(0, q.getY(i) - .85) * .34) * (1 - .12 * Math.max(0, (Math.abs(q.getZ(i)) - 1.5) / .6) ** 2)); } g.computeVertexNormals(); return g; };
@@ -342,7 +342,7 @@ function buildParked(scene, cars) {
   for (const m of [a, b]) { m.castShadow = m.receiveShadow = true; scene.add(m); }
 }
 
-function buildBalconies(scene, list) {
+export function buildBalconies(scene, list) {
   const g = new Pile(), stone = rgb(0x9c9284), iron = rgb(0x1a1c1e); g.box(-.95, .95, -.12, 0, 0, .95, stone, { bottom: true }); for (const x of [-.7, .7]) g.box(x - .07, x + .07, -.42, -.12, 0, .5, stone);
   g.box(-.95, .95, .95, 1, .89, .94, iron, { bottom: true }); for (const x of [-.95, .9]) g.box(x, x + .05, .95, 1, 0, .94, iron, { bottom: true });
   const bar = (x, z) => { g.quad([x - .014, 0, z], [x + .014, 0, z], [x + .014, .95, z], [x - .014, .95, z], iron); g.quad([x, 0, z + .014], [x, 0, z - .014], [x, .95, z - .014], [x, .95, z + .014], iron); };
