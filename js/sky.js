@@ -6,8 +6,8 @@ import { noiseTex } from './surfaces.js';
 // The light changes from map to map, so its direction and colours are uniforms that every material gets, whatever else it does when it compiles.
 export const SUN = new THREE.Vector3();
 const vecs = n => Array.from({ length: n }, () => new THREE.Vector3());
-export const skyUniforms = { skySun: { value: SUN }, skyWarm: { value: new THREE.Vector3(1, 1, 1) }, skyDim: { value: new THREE.Vector3(1, 1, 1) }, skyFog: { value: vecs(3) }, skyC: { value: vecs(10) }, skyMore: { value: new THREE.Vector4() }, skyTime: { value: 0 } };
-const DECLARED = 'uniform vec3 skySun, skyWarm, skyDim, skyFog[3], skyC[10]; uniform vec4 skyMore; uniform float skyTime;\n', plainCompile = THREE.Material.prototype.onBeforeCompile, own = new WeakMap(), wrapped = new WeakMap();
+export const skyUniforms = { skySun: { value: SUN }, skyWarm: { value: new THREE.Vector3(1, 1, 1) }, skyDim: { value: new THREE.Vector3(1, 1, 1) }, skyFog: { value: vecs(3) }, skyC: { value: vecs(10) }, skyMore: { value: new THREE.Vector4() }, skyTime: { value: 0 }, skyNight: { value: 0 } };
+const DECLARED = 'uniform vec3 skySun, skyWarm, skyDim, skyFog[3], skyC[10]; uniform vec4 skyMore; uniform float skyTime, skyNight;\n', plainCompile = THREE.Material.prototype.onBeforeCompile, own = new WeakMap(), wrapped = new WeakMap();
 Object.defineProperty(THREE.Material.prototype, 'onBeforeCompile', {
   configurable: true, set(f) { own.set(this, f); wrapped.delete(this); },
   get() {
@@ -46,10 +46,22 @@ MOODS.dusk = { ...SUNSET, up: 9, side: 40, sun: 0xff8a6a, power: 3, warm: [.60, 
 // A clear blue evening for the start screen.
 MOODS.home = { ...MOODS.night, up: 34, side: 112, sun: 0xb9cdf5, power: 1.5, hemi: [0x6f93c8, 0x4a4038, .5], env: 1.25, haze: .0018, shafts: 0, expose: 1.3, beams: .35, lamps: 1.25,
   fog: [[.115, .165, .225], [.15, .20, .26], [.02, .03, .04]], sky: [[.095, .145, .205], [.12, .17, .23], [.022, .040, .072], [.05, .075, .11], [.07, .10, .14], [.10, .135, .18], [.18, .22, .28], [.10, .13, .18], [4, 4.5, 5], [.05, .06, .08]], more: [.60, .55, 0, .6] };
-export const MOOD_OF = { city: 'sunset', forest: 'frost', lake: 'night', circuit: 'day', ring: 'sunset', cauldron: 'mist', jumps: 'dusk', derby: 'dusk', bikernieki: 'day', bikerx: 'day', riga: 'day' };
+// A clear night over a road: a high moon, bright enough to see where the track goes, and no northern lights.
+MOODS.dark = { ...MOODS.night, up: 38, side: 24, sun: 0xb4c8f5, power: 1.25, hemi: [0x6a86c4, 0x2c3040, .5], env: 1.15, haze: .0015, shafts: .35, expose: 1.4, beams: 1.7, lamps: 1.6,
+  fog: [[.060, .078, .125], [.085, .105, .160], [.04, .05, .08]], sky: [[.036, .054, .105], [.055, .078, .140], [.007, .012, .036], [.024, .030, .052], [.045, .056, .086], [.060, .076, .118], [.20, .24, .34], [.11, .14, .21], [5, 5.5, 6.4], [.030, .036, .050]], more: [.54, .9, 0, .7] };
+// The same over a town, with the glow of its lamps in the haze.
+MOODS.town = { ...MOODS.dark, hemi: [0x7484b8, 0x4a3c34, .6], lamps: 1.15,
+  fog: [[.105, .092, .110], [.125, .112, .135], [.04, .04, .05]], sky: [[.055, .058, .092], [.070, .074, .112], [.008, .012, .034], [.042, .038, .050], [.058, .054, .072], [.082, .078, .102], [.20, .22, .30], [.10, .12, .18], [5, 5.5, 6.4], [.040, .038, .046]] };
+
+// ---------- The time of day ----------
+export const TIMES = ['day', 'evening', 'night'];
+const LIGHT = { city: ['day', 'sunset', 'town'], riga: ['day', 'sunset', 'town'], forest: ['frost', 'dusk', 'night'], lake: ['frost', 'dusk', 'night'], cauldron: ['mist', 'sunset', 'dark'], jumps: ['day', 'dusk', 'dark'], derby: ['day', 'dusk', 'dark'] };
+export const moodOf = (map, time) => (LIGHT[map] ?? ['day', 'sunset', 'dark'])[Math.max(0, TIMES.indexOf(time))];
+// One of the three at random, but never the same twice in a row.
+export function otherTime(last) { const l = TIMES.filter(t => t !== last); return l[Math.floor(Math.random() * l.length)]; }
 export function setMood(name) {
   const m = MOODS[name] ?? SUNSET, a = m.up * Math.PI / 180, b = m.side * Math.PI / 180; SUN.set(Math.cos(a) * Math.cos(b), Math.sin(a), Math.cos(a) * Math.sin(b));
-  skyUniforms.skyWarm.value.fromArray(m.warm); skyUniforms.skyDim.value.fromArray(m.dim); m.fog.forEach((c, i) => skyUniforms.skyFog.value[i].fromArray(c)); m.sky.forEach((c, i) => skyUniforms.skyC.value[i].fromArray(c)); skyUniforms.skyMore.value.fromArray(m.more); return m;
+  skyUniforms.skyWarm.value.fromArray(m.warm); skyUniforms.skyDim.value.fromArray(m.dim); m.fog.forEach((c, i) => skyUniforms.skyFog.value[i].fromArray(c)); m.sky.forEach((c, i) => skyUniforms.skyC.value[i].fromArray(c)); skyUniforms.skyMore.value.fromArray(m.more); skyUniforms.skyNight.value = Math.min(1, m.beams / 1.7); return m;
 }
 setMood('sunset');
 

@@ -202,7 +202,7 @@ export function createGraphics(renderer, scene, camera, { sky, lamps = [] }) {
     camera.updateMatrixWorld(); carObject.updateMatrixWorld();
     const level = Number(lights) * light.beams, x = carObject.position.x, z = carObject.position.z;
     S.carPose.value.set(x, z, Math.sin(car.h), Math.cos(car.h)); followSun(x, z); lampsNear(x, z);
-    heads.forEach((l, i) => { const [lx, ly, lz] = carObject.userData.lamps ?? [0.62, 0.64, 2.12], sx = i ? lx : -lx; l.position.set(sx, ly, lz).applyMatrix4(carObject.matrixWorld); l.target.position.set(sx * 1.25, -0.25, 14).applyMatrix4(carObject.matrixWorld); l.intensity = 210 * level * (carObject.userData.lit?.[i] ?? 1); headPos.value[i].copy(l.position); });
+    heads.forEach((l, i) => { const [lx, ly, lz] = carObject.userData.lamps ?? [0.62, 0.64, 2.12], sx = i ? lx : -lx; l.position.set(sx, ly, lz).applyMatrix4(carObject.matrixWorld); l.target.position.set(sx * 1.25, -0.25, 14).applyMatrix4(carObject.matrixWorld); l.distance = 70 + 55 * Math.max(0, light.beams - 1); l.intensity = 210 * level * (carObject.userData.lit?.[i] ?? 1); headPos.value[i].copy(l.position); });
     headDir.value.set(0, -0.045, 1).transformDirection(carObject.matrixWorld); headOn.value = level;
 
     if (on[7] && mirrored) { onMirror?.(true); drawMirror(); onMirror?.(false); renderer.shadowMap.autoUpdate = false; }
