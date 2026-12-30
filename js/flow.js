@@ -4,6 +4,8 @@ import { NEWS } from './news.js';
 import { createSpots } from './city-spots.js';
 import { createCoffee } from './coffee.js';
 import { createAnnouncer } from './announcer.js';
+import { createChain, NAMES } from './chain.js';
+import { createNear } from './near.js';
 
 const $ = id => document.getElementById(id), clamp = (x, a, b) => Math.min(b, Math.max(a, x)), num = n => Math.round(n).toLocaleString('en-US').replace(/,/g, ' ');
 const MEDALS = ['', 'bronze', 'silver', 'gold'], RUN = 90;
@@ -142,7 +144,7 @@ export function createFlow(game) {
   function endDrift() {
     bank(); const id = game.mapId, m = round.mode, got = medalFor(id, m, total), record = total > 0 && (round.was === null || total > round.was); if (record) { store(runKey(id, m), Math.round(total)); game.shared.add(m === 'drift' ? 'run' : `laps${round.rounds}`, id, game.carId); } if (round.last) round.laps[round.laps.length - 1] += total - round.mark;
     game.sound()?.lap(record); if (record) caller.record(); const most = Math.max(...round.laps);
-    finish(record ? 'New best run' : m === 'drift' ? "Time's up" : `${round.rounds} laps finished`, num(total), got, goal(id, m, got), [...round.laps.map((v, i) => [`Lap ${i + 1}`, num(v), v === most && v > 0]), ...(m === 'driftlaps' ? [['Total', num(total), true], ['Time', game.clock(round.time)]] : []), ...(inArena() ? [['Boxes smashed', num(round.boxes)], ['Cars wrecked', num(round.wrecks)], ['Hardest hit', `${Math.round(round.hardest * 3.6)} km/h`], ['Best streak', num(round.top)]] : [['Best slide', num(round.top)]]), ...(round.was === null ? [] : [['Your best before', num(round.was)]])]);
+    finish(record ? 'New best run' : m === 'drift' ? "Time's up" : `${round.rounds} laps finished`, num(total), got, goal(id, m, got), [...round.laps.map((v, i) => [`Lap ${i + 1}`, num(v), v === most && v > 0]), ...(m === 'driftlaps' ? [['Total', num(total), true], ['Time', game.clock(round.time)]] : []), ...(inArena() ? [['Boxes smashed', num(round.boxes)], ['Cars wrecked', num(round.wrecks)], ['Hardest hit', `${Math.round(round.hardest * 3.6)} km/h`], ['Best streak', num(round.top)]] : [[round.long > 1 ? `Best chain (longest: ${round.long} links)` : 'Best slide', num(round.top)], ...(round.near ? [['Near misses', num(round.near)]] : [])]), ...(round.was === null ? [] : [['Your best before', num(round.was)]])]);
   }
   function endCoffee() {
     bank(); const id = game.mapId, v = coffee.money, S = coffee.stats, got = medalFor(id, 'coffee', v), record = v > 0 && (round.was === null || v > round.was); coffee.stop(); if (record) { store(runKey(id, 'coffee'), v); game.shared.add('coffee', id, game.carId); }
@@ -171,17 +173,27 @@ export function createFlow(game) {
   // ---------- Points for sliding ----------
   let chain = 0, points = 0, times = 1, held = 0, grace = 0, total = 0, lost = 0; const shown = {}, GRACE = 1.3;
   function put(id, v) { if (shown[id] !== v) { shown[id] = v; $(id).textContent = v; } }
-  function clearSlide() { chain = 0; points = held = grace = lost = 0; times = 1; $('drift').className = ''; }
+  function clearSlide() { chain = 0; points = held = grace = lost = 0; times = 1; combo.clear(); near.clear(); flash = 0; $('drift').className = ''; put('links', ''); put('bonus', ''); }
+  // Outside the arena slides, near misses and the rest hang together in a chain: js/chain.js counts it, this part shows it.
+  let flash = 0; const combo = createChain(moment), near = createNear(), NEAR = ['', 'Near miss', 'Close call', 'By a hair'];
+  function moment(e) {
+    if (e.kind === 'bank') { total += e.points; if (round) { round.top = Math.max(round.top, e.points); round.long = Math.max(round.long ?? 0, e.links); } const said = caller.slide(e.points); if (said) game.note(`${e.links > 2 ? said.replace(/slide$/, 'chain') : said} +${num(e.points)}`, 1800); }
+    else if (e.kind === 'times') caller.times(e.times); else if (e.kind === 'switch') praise(`Switch +${num(e.bonus)}`);
+    else if (e.kind === 'near') { if (round) round.near = (round.near ?? 0) + 1; caller.near(e.level); praise(`${NEAR[e.level]} +${num(e.bonus)}`); }
+  }
+  function praise(text) { flash = 1.1; put('bonus', text); }
+  // The last few links, so that the line never gets longer than a phone.
+  function trail(l) { const all = []; for (const k of l) { if (all.at(-1)?.[0] === k) all.at(-1)[1]++; else all.push([k, 1]); } return (all.length > 4 ? '… › ' : '') + all.slice(-4).map(([k, n]) => NAMES[k] + (n > 1 ? ` ×${n}` : '')).join(' › '); }
   const caller = createAnnouncer((word, wait) => game.sound()?.say(word, wait));
-  function bank() { const v = points * times; if (v >= (inArena() ? 1 : 60)) { total += v; if (round) round.top = Math.max(round.top, v); const said = inArena() ? caller.hits(v) : caller.slide(v); if (said) game.note(`${said} +${num(v)}`, 1800); } clearSlide(); }
+  function bank() { if (!inArena()) combo.bank(); else if (points > 0) { const v = points * times; total += v; if (round) round.top = Math.max(round.top, v); const said = caller.hits(v); if (said) game.note(`${said} +${num(v)}`, 1800); } clearSlide(); }
   // A landing. The longest flight on each map is kept, and in the air the slide's multiplier waits. True for a new record.
   function jump(seconds, metres) {
     const id = game.mapId, was = store('drift-jump-' + key(id)), far = Math.round(metres), record = far >= 15 && (!Number.isFinite(was) || far > was); if (record) store('drift-jump-' + key(id), far);
-    const counts = round && !round.over && round.mode === 'drift' && !(lost > 0) ? 350 * seconds : 0; if (counts) { points += counts; grace = GRACE; }
-    game.note(`Jump: ${far} m in ${seconds.toFixed(1)} s${counts ? `, +${num(counts * times)}` : ''}${record && Number.isFinite(was) ? '. Your longest here' : ''}`, 2600); return record;
+    const got = round && !round.over && round.mode === 'drift' && !inArena() ? combo.jump(seconds) : 0;
+    game.note(`Jump: ${far} m in ${seconds.toFixed(1)} s${got ? `, +${num(got * combo.times)}` : ''}${record && Number.isFinite(was) ? '. Your longest here' : ''}`, 2600); return record;
   }
-  // Called when the car hits something; metres a second.
-  function crash(v) { if (inArena()) return; if (counting()) coffee.crash(v); if (v > 3.2) { spots.crash(); if (!(lost > 0)) caller.crash(points * times); } if (points * times < 60 || v < 3.2) return; lost = 1.1; points *= times; times = 1; held = grace = 0; $('drift').className = 'on lost'; put('points', num(points)); put('angle', 'Crashed'); points = 0; }
+  // Called when the car hits something; metres a second. The lightest touch spoils a near miss, a real hit ends the chain.
+  function crash(v) { if (inArena()) return; if (counting()) coffee.crash(v); near.touch(); if (v <= 3.2) return; spots.crash(); if (combo.lost) return; const gone = combo.crash(); caller.crash(gone); if (!gone) return; flash = 0; $('drift').className = 'on lost'; put('points', num(gone)); put('angle', 'Crashed'); put('links', ''); put('bonus', ''); }
   // In the derby arena: boxes and rivals. A streak lives as long as the next hit comes before the bar runs out, and every ten boxes raise the multiplier.
   const inArena = () => game.mapId === 'derby', counting = () => round && !round.over && !waiting();
   function streak(n, label) { points += n; grace = GRACE * 1.25; held += n / 100; times = Math.min(5, 1 + Math.floor(held)); caller.times(times); $('drift').className = 'on'; put('points', num(points)); put('times', times > 1 ? `×${times}` : ''); put('angle', label); }
@@ -190,26 +202,29 @@ export function createFlow(game) {
   function wreck(text) { if (!counting()) return; round.wrecks = (round.wrecks ?? 0) + 1; streak(300, 'Wrecked'); caller.wreck(); game.note(`${text}, +300`, 2600); }
   function fresh() { if (screen === 'drive') game.note('New boxes are coming down', 2200); }
   function fade(dt) { if (grace <= 0) return; if ((grace -= dt) <= 0) { chain = 0; return bank(); } const k = clamp(grace / (GRACE * 1.25), 0, 1).toFixed(2); if (shown.grace !== k) { shown.grace = k; $('grace').firstElementChild.style.transform = `scaleX(${k})`; } }
-  function slide(dt, { angle, speed, ground, air }) {
+  function slide(dt, now) {
     if (inArena()) return fade(dt);
-    if (lost > 0) { lost -= dt; if (lost <= 0) clearSlide(); return; }
-    const on = ground && angle >= 12 && speed > 5;
-    if (on) { points += Math.min(angle, 60) * Math.min(speed, 40) * .32 * dt; held += dt; times = Math.min(5, 1 + Math.floor(held / 1.8)); caller.times(times); grace = GRACE; } else if (!air && grace > 0 && (grace -= dt) <= 0) return bank();
-    const seen = points * times > 25; $('drift').className = seen ? 'on' : ''; if (!seen) return;
-    put('points', num(Math.floor(points / 10) * 10)); put('times', times > 1 ? `×${times}` : ''); put('angle', on ? `${Math.round(angle)}°` : ' '); const k = clamp(grace / GRACE, 0, 1).toFixed(2); if (shown.grace !== k) { shown.grace = k; $('grace').firstElementChild.style.transform = `scaleX(${k})`; }
+    const { car, angle, speed, ground, air, slip, scene } = now, on = ground && angle >= 12 && speed > 5;
+    combo.update(dt, { slip, speed, on, air }); if (combo.lost) return;
+    const miss = near.update(dt, car, scene.size, scene.world, scene.others, { y: scene.y, speed: Math.hypot(car.u, car.v), counts: on || combo.live && !air }); if (miss) combo.near(miss.level, speed);
+    if (flash > 0 && (flash -= dt) <= 0) put('bonus', '');
+    const seen = combo.value > 25; $('drift').className = seen ? 'on' : ''; if (!seen) return;
+    put('points', num(Math.floor(combo.points / 10) * 10)); put('times', combo.times > 1 ? `×${combo.times}` : ''); put('angle', on ? `${Math.round(angle)}°` : ' '); put('links', combo.links.length > 1 ? trail(combo.links) : ''); const k = combo.grace.toFixed(2); if (shown.grace !== k) { shown.grace = k; $('grace').firstElementChild.style.transform = `scaleX(${k})`; }
   }
 
   // ---------- Every frame of driving ----------
   const waiting = () => !!round && !round.over && round.hold > 0 && round.mode !== 'free';
+  let speedNow = 0; const idle = () => inArena() ? points === 0 : !combo.live;      // nothing is left to count
   function update(dt, now) {
+    speedNow = now.speed;
     if (!round || round.over || screen === 'result') return; const T = game.together();
     if (round.hold > -1 && round.mode !== 'free') {
       const n = Math.ceil(round.hold); if (n !== round.told) { round.told = n; if (n >= 0) { $('count').hidden = false; $('count').textContent = n > 0 ? n : 'Go!'; game.sound()?.count(n === 0); } } round.hold -= dt; document.body.classList.toggle('hold', waiting()); if (round.hold <= -1) $('count').hidden = true;
     }
     if (round.hold > 0 || T.held) return; slide(dt, now); if (!T.racing) { if (inCity() && round.mode !== 'coffee') spots.update(dt, now.car, now.angle, now.ground && now.angle >= 12 && now.speed > 5); }
-    if (round.mode === 'coffee') { if (!coffee.update(dt, now.car, now.ground && now.angle >= 12 && now.speed > 5, total + points * times)) return endCoffee(); return tell(); }
-    if (round.mode === 'driftlaps') { round.time += round.last ? 0 : dt; if (round.last) { round.left -= dt; if (points === 0 || round.left < -8) return endDrift(); } tell(); }
-    else if (round.mode === 'drift') { round.left -= dt; if (round.left <= 0 && (points === 0 || round.left < -8)) return endDrift(); if (round.left <= 0) put('run-side', inArena() ? 'Last streak' : 'Last slide'); else tell(); } else tell();
+    if (round.mode === 'coffee') { if (!coffee.update(dt, now.car, now.ground && now.angle >= 12 && now.speed > 5, total + combo.value)) return endCoffee(); return tell(); }
+    if (round.mode === 'driftlaps') { round.time += round.last ? 0 : dt; if (round.last) { round.left -= dt; if (idle() || round.left < -8) return endDrift(); } tell(); }
+    else if (round.mode === 'drift') { round.left -= dt; if (round.left <= 0 && (idle() || round.left < -8)) return endDrift(); if (round.left <= 0) put('run-side', inArena() ? 'Last streak' : 'Last slide'); else tell(); } else tell();
   }
 
   // ---------- Buttons ----------
@@ -227,7 +242,7 @@ export function createFlow(game) {
     label(fresh); b.addEventListener('click', () => { side('news'); store('drift-news', NEWS[0].id); label(false); }); if (!fresh) store('drift-news', NEWS[0].id); }
 
   return {
-    modes: Object.keys(MODES), spots, coffee, rescue: car => round?.mode === 'coffee' && !round.over && !waiting() ? coffee.rescue(car) : null, begin, drive, menu, pause, photo, lap, joker, smash, ram, wreck, fresh, crash, jump, update, cards, records, side, refocus, get screen() { return screen; }, get mode() { return mode; }, setMode, get round() { return round; }, get total() { return total; }, get openSide() { return openSide(); },
+    modes: Object.keys(MODES), spots, coffee, rescue: car => round?.mode === 'coffee' && !round.over && !waiting() ? coffee.rescue(car) : null, begin, drive, menu, pause, photo, lap, joker, smash, ram, wreck, fresh, crash, jump, combo, pop() { if (!round || round.over) return; spots.pop(); if (!inArena()) combo.pop(speedNow); }, update, cards, records, side, refocus, get screen() { return screen; }, get mode() { return mode; }, setMode, get round() { return round; }, get total() { return total; }, get openSide() { return openSide(); },
     get held() { return waiting(); }, get over() { return screen === 'result'; },
     // The map is ready; Drive may have been pressed while it was loading.
     ready() { cards(); if (wantGo) begin(); },
