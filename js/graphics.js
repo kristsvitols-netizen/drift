@@ -152,8 +152,9 @@ export function createGraphics(renderer, scene, camera, { sky, lamps = [] }) {
   // ---------- Size and automatic quality ----------
   let W = 4, H = 4, w = 4, h = 4;
   const quality = { scale: 1, auto: true, set(v) { this.scale = Math.min(1, Math.max(0.5, v)); resize(W, H); } };
-  function resize(cw, ch) {
-    W = cw; H = ch; const r = Math.min(devicePixelRatio || 1, 1.25) * quality.scale;
+  // `wide` is the picture's own width in pixels, for a photo; without it the size follows the screen.
+  function resize(cw, ch, wide = 0) {
+    W = cw; H = ch; const r = wide ? wide / cw : Math.min(devicePixelRatio || 1, 1.25) * quality.scale;
     w = Math.max(8, Math.round(cw * r)); h = Math.max(8, Math.round(ch * r)); renderer.setSize(w, h, false);
     const hw = Math.ceil(w / 2), hh = Math.ceil(h / 2), low = quality.scale < 0.75;
     if (main.samples !== (low ? 2 : 4)) { main.samples = low ? 2 : 4; main.dispose(); }
@@ -193,9 +194,12 @@ export function createGraphics(renderer, scene, camera, { sky, lamps = [] }) {
     const was = hidden.map(o => o.visible); hidden.forEach(o => { o.visible = false; });
     renderer.setRenderTarget(mirror); renderer.render(scene, eyeCam); hidden.forEach((o, i) => { o.visible = was[i]; });
   }
-  function render(dt, { car, carObject, box = null, lights = 1, mirrored = true, onMirror = null }) {
+  // `pan` is how far the car and the camera moved together during the exposure of a photo, in metres [x, y, z].
+  const back = new THREE.Matrix4();
+  function render(dt, { car, carObject, box = null, lights = 1, mirrored = true, onMirror = null, pan = null }) {
     renderer.getSize(size); if (w === 4 && h === 4) resize(size.x, size.y);
-    watch(); time.value = (time.value + dt) % 100; skyUniforms.skyTime.value = (skyUniforms.skyTime.value + dt) % 3600;
+    if (dt > 0) watch(); else lastTime = 0;            // a paused picture is drawn seldom, which doesn't mean that the computer is slow
+    time.value = (time.value + dt) % 100; skyUniforms.skyTime.value = (skyUniforms.skyTime.value + dt) % 3600;
     camera.updateMatrixWorld(); carObject.updateMatrixWorld();
     const level = Number(lights) * light.beams, x = carObject.position.x, z = carObject.position.z;
     S.carPose.value.set(x, z, Math.sin(car.h), Math.cos(car.h)); followSun(x, z); lampsNear(x, z);
@@ -214,7 +218,8 @@ export function createGraphics(renderer, scene, camera, { sky, lamps = [] }) {
     run(joinPass, joined);
     let last = joined;
     const jumped = lastEye.distanceTo(camera.position) > 8;
-    if (on[11] && !jumped && dt > 0) { movePass.uniforms.shutter.value = Math.min(1.5, 0.68 / 60 / dt); run(movePass, moved); last = moved; }
+    if (pan) { back.makeTranslation(...pan); vpOld.value.multiplyMatrices(vp, back); carOld.value.copy(carObject.matrixWorld).premultiply(back.invert()); movePass.uniforms.shutter.value = 1; run(movePass, moved); last = moved; }
+    else if (on[11] && !jumped && dt > 0) { movePass.uniforms.shutter.value = Math.min(1.5, 0.68 / 60 / dt); run(movePass, moved); last = moved; }
     vpOld.value.copy(vp); carOld.value.copy(carObject.matrixWorld); lastEye.copy(camera.position);
     if (on[12]) {
       down.forEach((t, i) => { const from = i ? down[i - 1] : last; downPass.uniforms.map.value = from.texture; downPass.uniforms.px.value.set(1 / from.width, 1 / from.height); downPass.uniforms.first.value = i ? 0 : 1; run(downPass, t); });
@@ -222,5 +227,11 @@ export function createGraphics(renderer, scene, camera, { sky, lamps = [] }) {
     }
     gradePass.uniforms.map.value = last.texture; run(gradePass, null);
   }
-  return { render, resize, words, sun, quality, useMood, get mood() { return mood; }, refresh() { stale = true; } };
+  // One picture at its own size, for saving. The screen gets its own size back, and has to be drawn again.
+  function shoot(wide, options) {
+    const c = document.createElement('canvas'); resize(W, H, Math.min(wide, renderer.capabilities.maxTextureSize));
+    try { render(0, options); c.width = w; c.height = h; c.getContext('2d').drawImage(renderer.domElement, 0, 0); } finally { resize(W, H); }
+    render(0, options); return c;
+  }
+  return { render, resize, shoot, cut() { lastEye.set(1e6, 0, 0); }, words, sun, quality, useMood, get mood() { return mood; }, refresh() { stale = true; } };
 }

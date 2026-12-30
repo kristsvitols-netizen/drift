@@ -3,7 +3,7 @@
 // Everything that arrives is checked first: the other side could have stored anything.
 import INFO from './maps-info.js';
 
-const KINDS = ['laps', 'run', 'laps3', 'laps5', 'laps10'], LONGEST = 600, SKIP = 2;      // a ghost is stored ten times a second, half of what the lap clock keeps
+const KINDS = ['laps', 'run', 'coffee', 'laps3', 'laps5', 'laps10'], LONGEST = 600, SKIP = 2;      // a ghost is stored ten times a second, half of what the lap clock keeps
 const round = v => Math.round(v * 1000) / 1000, better = (kind, a, b) => b === undefined || (kind === 'laps' ? a < b : a > b);
 
 // The path of a lap is x, y, z, heading for every 0.05 s. Stored: every second of those in whole centimetres and milliradians, each as the step from the one before.
@@ -29,8 +29,8 @@ export function createShared(game) {
   let db = null, me = null, user = null, state = 'off', sent = false, tries = 0, chain = Promise.resolve(), names = {};
   const others = new Map(), mine = {}, stored = {};      // by player; my best here and elsewhere; what the database has of mine
   const local = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
-  const lapKey = (map, car) => 'drift-best-' + (car === 'e46' ? map : `${map}-${car}`), keyOf = { run: 'drift-run-', laps3: 'drift-laps3-', laps5: 'drift-laps5-', laps10: 'drift-laps10-' };
-  const fits = (kind, map, v) => Number.isFinite(v) && (kind === 'laps' ? !!INFO[map] && v > Math.max(20, INFO[map].ideal * .5) && v <= LONGEST : v > 0 && v < 1e8);
+  const lapKey = (map, car) => 'drift-best-' + (car === 'e46' ? map : `${map}-${car}`), keyOf = { run: 'drift-run-', coffee: 'drift-coffee-', laps3: 'drift-laps3-', laps5: 'drift-laps5-', laps10: 'drift-laps10-' };
+  const fits = (kind, map, v) => Number.isFinite(v) && (kind !== 'coffee' || map === 'city') && (kind === 'laps' ? !!INFO[map] && v > Math.max(20, INFO[map].ideal * .5) && v <= LONGEST : v > 0 && v < 1e8);
   // Only what belongs to a known map and car, and could be true.
   function clean(o) {
     const out = {}; for (const kind of KINDS) for (const map of Object.keys(game.maps)) for (const car of Object.keys(game.cars)) { const k = `${map}_${car}`, q = o?.[kind], v = q && typeof q === 'object' && Object.hasOwn(q, k) ? q[k] : null; if (fits(kind, map, v)) (out[kind] ??= {})[k] = v; }

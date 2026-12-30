@@ -116,7 +116,7 @@ function shellMaterial(color, glow, part) {
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.011, .012, .013) + .02 * mesh2 * step(.4, fract(vP.x * 40.)) * step(.4, fract(vP.y * 40.)), trimM); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.09), bars);
       if (PART == 1) diffuseColor.rgb = vec3(.004, .006, .008);
       vec2 tq = sink(.012), tb = sink(.045); float bulb = exp(-pow(length((tb - vec2(.66, .695)) * vec2(1., 1.25)) / .040, 2.)), tailIn = .42 + .50 * ribs(tq.y, 130.) + .55 * prisms(tq, 60.) * step(y, .752);
-      diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.035, .038, .042), vec3(.45, .47, .5), max(cups * 1.5, ring * 1.6)), head); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.55), fog); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.82), chromeM);
+      diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.035, .038, .042), vec3(.45, .47, .5), max(cups * 1.5, ring * 1.6)), head); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.62) * cup(sink(.03) - vec2(.655, .31), .048) * (.45 + .65 * ribs(ax, 90.)), fog); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.82), chromeM);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.72, .20, .015) * (.45 + .85 * prisms(sink(.012), 70.)), amber2);
       diffuseColor.rgb = mix(diffuseColor.rgb, mix(mix(vec3(.40, .004, .006), vec3(.66, .17, .012), amberM), vec3(.62), clearM) * tailIn, tail); diffuseColor.rgb *= 1. - .8 * lampLine;
       diffuseColor.rgb *= 1. - .92 * gap; float shine = chromeM;`)
@@ -127,7 +127,7 @@ function shellMaterial(color, glow, part) {
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(mix(mix(roughnessFactor, .62, trimM), .05, lens), .12, shine);')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor = mix(metalnessFactor * (1. - max(trimM, lens)), 1., shine);')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      totalEmissiveRadiance += vec3(9., 7.6, 5.6) * core * .9 * (.55 + .45 * night) + vec3(.5, .42, .3) * head * cups * (.5 + .8 * night) + vec3(2.2, 1.9, 1.4) * fog * exp(-fogD * fogD * 900.);
+      totalEmissiveRadiance += vec3(9., 7.6, 5.6) * core * .9 * (.55 + .45 * night) + vec3(.5, .42, .3) * head * cups * (.5 + .8 * night) + vec3(2.2, 1.9, 1.4) * fog * exp(-fogD * fogD * 1800.) * (.35 + .65 * night);
       totalEmissiveRadiance += tail * (1. - max(amberM, clearM)) * vec3(1., .012, .01) * tailIn * (.05 + .20 * night + bulb * (.5 + 1.3 * night) + brakeGlow * (.9 + 4.5 * bulb)) + max(amberM, amber2) * vec3(.10, .025, .0);`)
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
       #if PART != 2
