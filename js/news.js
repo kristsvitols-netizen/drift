@@ -1,6 +1,7 @@
 // What changed, newest first. Add an entry with every update: the start screen shows the first one's date,
 // and lights up for players who have not seen it yet.
 export const NEWS = [
+  { id: 12, date: '30 December 2026', items: ['Phones: the start screen shows the roastery and your car, and the choices open with a tap'] },
   { id: 11, date: '30 December 2026', items: ['Crashes ring like metal: a car, a barrier, a wall and a tree each sound different', 'Evening sounds on the start screen, clicks, and the engine starts when you press Drive', 'New countdown tones'] },
   { id: 10, date: '30 December 2026', items: ['Start screen: the new Rocket Bean roastery in the evening'] },
   { id: 9, date: '30 December 2026', items: ['Two new cars: E36 Touring and a red VW T2 bus', 'Crashes bend the car: it loses power and pulls to one side until you repair it (H)', 'Driver\'s view (F, or the View button)', 'Drift points count in every mode, races too', 'Races and lap runs are 5 laps'] },
