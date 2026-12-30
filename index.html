@@ -77,7 +77,7 @@ kbd{font:600 14px/1 Saira,system-ui,sans-serif;padding:3px 7px;border-radius:4px
 .side header{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}.side h3{margin:18px 0 8px}.side header+h3{margin-top:0}.side button{background:#543d5e}.side button:hover{background:#6a4e76}.side p{margin:0 0 10px;font-size:15px}
 .side label{display:flex;justify-content:space-between;font-weight:600}.side input{width:100%;height:34px;margin:0 0 4px;accent-color:var(--fire)}.side .row button{flex:1;padding:0 8px}
 #words{display:grid;gap:6px}#words button{display:flex;gap:12px;align-items:center;font-weight:500;text-align:left}#words b{width:12px}#words [aria-pressed=false]{background:var(--deep);color:#c9b8c9;text-decoration:line-through}
-#aids button,#mute{display:flex;width:100%;gap:12px;align-items:center;text-align:left;margin-bottom:6px}#aids b{width:12px}#aids button span{margin-left:auto}:is(#aids [aria-pressed=false],#mute[aria-pressed=false]){background:var(--deep);color:#c9b8c9}#aids em{font-style:normal;font-weight:700}.g{color:#5fe08a}.y{color:#ffc94d}.r{color:#ff8a75}
+#aids button,#mute{display:flex;width:100%;gap:12px;align-items:center;text-align:left;margin-bottom:6px}#aids b{width:12px}#aids button span{margin-left:auto}:is(#aids [aria-pressed=false],#mute[aria-pressed=false]){background:var(--deep);color:#c9b8c9}#aids em{font-style:normal;font-weight:700}.g{color:#6fb4ff}.y{color:#ffc94d}.r{color:#ff8a75}
 #duo-state{font-weight:600}#duo-race{background:var(--fire)!important;color:#22121a}#copied{font-size:14px;min-height:20px;margin-top:8px!important}
 .keys{display:grid;grid-template-columns:auto 1fr;gap:9px 14px;align-items:center;margin:0 0 12px}.keys dt{display:flex;gap:4px;justify-content:flex-end}.keys dd{margin:0}
 @media(pointer:fine){.touch{display:none}}
@@ -114,7 +114,7 @@ body{inset:0 auto auto 100%;width:100vh;width:100dvh;height:100vw;transform:rota
   <div id="lap" hidden><span id="lap-time">0:00.00</span><span id="lap-gain"></span><span id="lap-best"></span><span id="lap-drift"></span></div>
   <div id="run" hidden><span id="run-main"></span><span id="run-side"></span></div>
   <div id="spot" hidden><b id="spot-name"></b><i id="spot-stars"></i><span id="spot-now"></span><small id="spot-next"></small></div>
-  <div id="legend" hidden><span data-do="gas" style="--c:#22c55e">Gas</span><span data-do="ease" style="--c:#ffc31f">Ease off</span><span data-do="brake" style="--c:#ff3626">Brake</span></div>
+  <div id="legend" hidden><span data-do="gas" style="--c:#4d9dff">Gas</span><span data-do="ease" style="--c:#ffc31f">Ease off</span><span data-do="brake" style="--c:#ff3626">Brake</span></div>
   <div id="drift"><span id="points">0</span><span id="times"></span><span id="angle"></span><span id="grace"><i></i></span></div>
   <div id="dash"><svg viewBox="0 0 216 176" aria-hidden="true"><path class="track" pathLength="100"/><path class="red" pathLength="100"/><path id="rev" pathLength="100"/><path class="ticks"/></svg><span id="gear">1</span><span id="kmh">0</span><span id="unit">km/h</span></div>
   <div id="top"><button id="view-btn">View</button><button id="reset-btn">Reset</button><button id="pause-btn">Pause</button></div>
@@ -147,7 +147,7 @@ body{inset:0 auto auto 100%;width:100vh;width:100dvh;height:100vw;transform:rota
 </div></section>
 <div id="note" role="status"></div>
 <aside id="tune" class="side" aria-label="Settings" hidden><header><h2>Settings</h2><button data-close>Close</button></header>
-  <h3>Learn the track</h3><div id="aids"><button id="aid-line" aria-pressed="true"><b>L</b>Racing line<span>On</span></button><p>Drive along the line. <em class="g">Green</em> means gas, <em class="y">yellow</em> ease off, <em class="r">red</em> brake. BRAKE on the road marks the spot for a car at full speed.</p><button id="aid-ghost" aria-pressed="true"><b>G</b>Ghost car<span>On</span></button><p>Shows you the way at first. Once you finish a lap, it repeats your best one.</p></div>
+  <h3>Learn the track</h3><div id="aids"><button id="aid-line" aria-pressed="true"><b>L</b>Racing line<span>On</span></button><p>Drive along the line. <em class="g">Blue</em> means gas, <em class="y">yellow</em> ease off, <em class="r">red</em> brake. BRAKE on the road marks the spot for a car at full speed.</p><button id="aid-ghost" aria-pressed="true"><b>G</b>Ghost car<span>On</span></button><p>Shows you the way at first. Once you finish a lap, it repeats your best one.</p></div>
   <h3>Sound</h3><button id="mute" aria-pressed="true">Sound on</button><label for="volume">Volume<output id="o-volume"></output></label><input id="volume" type="range" min="0" max="1" step="0.05">
   <h3>Handling</h3><div id="sliders"></div><div class="row"><button id="defaults">Defaults</button><button id="copy">Copy settings</button></div><p id="copied" role="status"></p>
   <h3>Graphics</h3><div id="words"></div></aside>
@@ -166,7 +166,7 @@ body{inset:0 auto auto 100%;width:100vh;width:100dvh;height:100vw;transform:rota
   <h3>Derby arena</h3><p>Smash the cardboard boxes and ram the three other cars. A box is 10 points, a hard hit on a rival up to about 100, and a wreck 300. Every hit keeps the streak alive, and the multiplier grows up to ×5. Wrecked rivals come back repaired. When few boxes are left, new ones drop from above. With friends in the arena the rivals stay away, and everybody sees their own boxes.</p>
   <h3>Drift laps</h3><p>Choose 3, 5 or 10 laps. Every slide counts for the lap it ends in, and the total is added up at the finish.</p>
   <h3>Records</h3><p>Press Records to see the best of everyone who plays this map. Race the ghost puts another player's best lap on the road as an orange car.</p>
-  <h3>Lap times</h3><p>On every map but the city, follow the colored line on the road: green for gas, yellow to ease off, red to brake.</p>
+  <h3>Lap times</h3><p>On every map but the city, follow the colored line on the road: blue for gas, yellow to ease off, red to brake.</p>
   <div class="touch"><h3>On a phone</h3><p>Slide your left thumb sideways to steer: a little for a little, all the way for full lock. Let go and the wheels straighten.</p></div>
   <h3>Game controller</h3><p>Left stick steers, the triggers are gas and brake, A is the handbrake, X the clutch, Y puts the car back on the road and Start pauses.</p>
   <div class="keyed"><h3>Keys</h3><dl class="keys"><dt><kbd>W A S D</kbd></dt><dd>or arrows: drive</dd><dt><kbd>Space</kbd></dt><dd>handbrake</dd><dt><kbd>Shift</kbd><kbd>E</kbd></dt><dd>clutch</dd><dt><kbd>R</kbd></dt><dd>back on the road</dd><dt><kbd>F</kbd></dt><dd>driver's view</dd><dt><kbd>H</kbd></dt><dd>repair the car</dd><dt><kbd>Esc</kbd></dt><dd>pause</dd><dt><kbd>T</kbd></dt><dd>settings</dd><dt><kbd>N</kbd></dt><dd>next map</dd><dt><kbd>V</kbd></dt><dd>other car</dd><dt><kbd>P</kbd></dt><dd>play online</dd><dt><kbd>L</kbd></dt><dd>racing line</dd><dt><kbd>G</kbd></dt><dd>ghost car</dd><dt><kbd>M</kbd></dt><dd>sound</dd><dt><kbd>C</kbd></dt><dd>clear the tire marks</dd></dl></div></aside>
