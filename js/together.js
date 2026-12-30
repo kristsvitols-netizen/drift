@@ -2,7 +2,7 @@
 // Everything that arrives is checked first: the other side could send anything.
 import * as THREE from 'three';
 
-const $ = id => document.getElementById(id), LAPS = 3, WAIT = 5, SEND = .05, MOST = 3, KEYS = ['x', 'y', 'z', 'h', 'pitch', 'roll', 'steer', 'u', 'vx', 'vz', 'r', 'slip'];
+const $ = id => document.getElementById(id), LAPS = 3, WAIT = 5, SEND = .05, MOST = 3, CALM = 350, KEYS = ['x', 'y', 'z', 'h', 'pitch', 'roll', 'steer', 'u', 'vx', 'vz', 'r', 'slip'];
 const PLACES = ['1st', '2nd', '3rd', '4th'], COLORS = ['#4fc3ff', '#ffd54a', '#7ff0a4'];
 const wrapped = a => Math.atan2(Math.sin(a), Math.cos(a)), short = v => Math.round(v * 1000) / 1000;
 
@@ -10,6 +10,8 @@ const wrapped = a => Math.atan2(Math.sin(a), Math.cos(a)), short = v => Math.rou
 export function createTogether(game) {
   let room = null, state = 'off', since = 0, count = 0, race = null, seen = null, shown = '', drop = null;
   const others = new Map();                          // by connection id
+  let hits = 0, lastHit = null;
+  const myId = () => room?.peers?.().find(q => q.sameTab)?.peer ?? '~';
   const racing = () => !!race && !race.done;
 
   // ---------- The other cars ----------
@@ -18,7 +20,8 @@ export function createTogether(game) {
     const p = Object.fromEntries(KEYS.map((k, i) => [k, g.p[i]])); if (Math.abs(p.y) > 200) return null;
     for (const k of ['u', 'vx', 'vz']) p[k] = Math.max(-90, Math.min(90, p[k])); p.r = Math.max(-8, Math.min(8, p.r));
     const q = g.race, r = q && typeof q === 'object' && typeof q.id === 'string' && q.id.length < 40 && [q.left, q.done].every(Number.isFinite) ? { id: q.id, left: q.left, done: q.done, time: Number.isFinite(q.time) ? q.time : null } : null;
-    return { map: g.map, car: g.car, seq: g.seq, brake: g.brake === 1, p, race: r };
+    const h = g.hit, hit = h && typeof h === 'object' && typeof h.to === 'string' && Number.isFinite(h.n) && Array.isArray(h.v) && h.v.length === 4 && h.v.every(v => Number.isFinite(v) && Math.abs(v) < 5000) && Math.hypot(h.v[2], h.v[3]) < 40 ? h : null;
+    return { hit, map: g.map, car: g.car, seq: g.seq, brake: g.brake === 1, p, race: r };
   }
   function dress(o, id) {                            // give this player the right car model
     if (o.kind === id) return; o.model && (o.model.car.visible = false); o.kind = id;
@@ -31,8 +34,10 @@ export function createTogether(game) {
     for (const q of list) {
       if (q.sameTab) continue; const g = valid(q.presence?.g); if (!g) continue;
       if (!others.has(q.peer) && others.size >= MOST) continue; here.add(q.peer); let o = others.get(q.peer);
-      if (!o) { others.set(q.peer, o = { models: {}, kind: null, model: null, at: 0, pose: null, wheel: 0, puff: 0 }); game.note('Another player joined', 3000); }
+      if (!o) { others.set(q.peer, o = { models: {}, kind: null, model: null, at: 0, pose: null, wheel: 0, puff: 0, calm: 0, hitSeen: undefined }); game.note('Another player joined', 3000); }
       if (o.g?.seq !== g.seq) { o.at = performance.now(); o.fresh = true; } o.g = g;
+      // Their half of a hit. If this device saw the same hit itself, it has already moved its own car.
+      if (g.hit && g.hit.n !== o.hitSeen) { const first = o.hitSeen === undefined; o.hitSeen = g.hit.n; if (!first && g.hit.to === myId() && g.map === game.where().map && performance.now() > o.calm) { o.calm = performance.now() + CALM; game.shoved(g.hit.v); } } else if (!g.hit) o.hitSeen ??= null;
       if (g.race && g.race.id !== race?.id && g.race.id !== seen && g.race.left > .3 && g.map === game.where().map) begin(g.race.id, g.race.left);
     }
     for (const id of [...others.keys()]) if (!here.has(id)) lose(id);
@@ -51,7 +56,7 @@ export function createTogether(game) {
   function send() {
     const w = game.where(); if (!w.map || !room) return;
     const left = race ? (race.go - performance.now()) / 1000 : 0;
-    const g = { map: w.map, car: w.car, seq: ++count, brake: w.brake ? 1 : 0, p: KEYS.map(k => short(w[k] || 0)), race: race ? { id: race.id, left: short(left), done: short(race.at), time: race.time } : null };
+    const g = { map: w.map, car: w.car, seq: ++count, brake: w.brake ? 1 : 0, hit: lastHit, p: KEYS.map(k => short(w[k] || 0)), race: race ? { id: race.id, left: short(left), done: short(race.at), time: race.time } : null };
     try { Promise.resolve(room.presence({ g })).catch(() => {}); } catch { /* the next one will do */ }
   }
 
@@ -60,7 +65,7 @@ export function createTogether(game) {
   function begin(id, left) {
     seen = id; race = { id, go: performance.now() + left * 1000, map: game.where().map, laps: 0, crossed: false, at: -1, time: null, done: false, told: 99 };
     // The starting places go by connection id, so both devices agree on them.
-    const mine = room?.peers?.().find(q => q.sameTab)?.peer ?? '~', order = [...others].filter(([, o]) => o.g.map === race.map).map(([k]) => k).concat(mine).sort(); game.line(order.indexOf(mine)); $('duo').hidden = true; $('duo-btn').setAttribute('aria-expanded', 'false'); show();
+    const mine = myId(), order = [...others].filter(([, o]) => o.g.map === race.map).map(([k]) => k).concat(mine).sort(); game.line(order.indexOf(mine)); $('duo').hidden = true; $('duo-btn').setAttribute('aria-expanded', 'false'); show();
   }
   function start() { if (state !== 'on' || racing() || !near().length || !game.where().track) return; begin(Math.random().toString(36).slice(2, 12), WAIT); send(); }
   const cancel = () => { if (race) { race = null; $('race').hidden = $('count').hidden = true; show(); } };
@@ -96,7 +101,9 @@ export function createTogether(game) {
     }
   }
   // Solid outlines of the cars on this map, for bumping into them.
-  const solids = () => state !== 'on' ? [] : [...others.values()].filter(o => o.pose && o.solid && o.g.map === game.where().map).map(o => ({ ...o.pose, ...game.cars[o.kind].size }));
+  const solids = () => state !== 'on' ? [] : [...others].filter(([, o]) => o.pose && o.solid && o.g.map === game.where().map).map(([id, o]) => ({ id, shaken: performance.now() < o.calm, ...o.pose, ...game.cars[o.kind].size }));
+
+  function shove(id, v) { const o = others.get(id); if (!o) return; o.calm = performance.now() + CALM; lastHit = { to: id, n: ++hits, v: v.map(short) }; send(); }
 
   // ---------- The panel ----------
   function show(problem) {
@@ -113,7 +120,7 @@ export function createTogether(game) {
   show();
 
   return {
-    update, solids, lap, cancel, join, leave, start, show, get racing() { return racing(); }, get state() { return state; }, get race() { return race; }, get others() { return [...others.values()]; },
+    update, solids, shove, lap, cancel, join, leave, start, show, get racing() { return racing(); }, get state() { return state; }, get race() { return race; }, get others() { return [...others.values()]; },
     get held() { return !!race && performance.now() < race.go; },      // before the start the car waits on the line
     dots() { return state !== 'on' ? [] : [...others.values()].filter(o => o.pose && o.g.map === game.where().map).map((o, i) => [o.pose.x, o.pose.z, COLORS[i % COLORS.length]]); },
   };

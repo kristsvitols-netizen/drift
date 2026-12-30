@@ -22,7 +22,7 @@ const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: false, 
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(56, 1, 0.1, 1600);
 const lamps = [];
 // The cars are built when first chosen, then kept. `model` is the one being driven.
-const CARS = { e46: { name: 'E46 Compact', build: buildCar, wheel: .31, size: { half: .86, front: 2.05, back: -2.17 } }, tourneo: { name: 'Tourneo Connect', build: buildTourneo, wheel: .33, size: { half: .92, front: 2.2, back: -2.3 } } };
+const CARS = { e46: { name: 'E46 Compact', voice: [1, 1], build: buildCar, wheel: .31, size: { half: .86, front: 2.05, back: -2.17 } }, tourneo: { name: 'Tourneo Connect', voice: [.74, .6], build: buildTourneo, wheel: .33, size: { half: .92, front: 2.2, back: -2.3 } } };
 let carId = 'e46'; try { const saved = localStorage.getItem('drift-car'); if (Object.hasOwn(CARS, saved)) carId = saved; } catch { /* storage is optional */ }
 let model = null, flames = null, reflections = null;
 const smoke = createSmoke(scene), skids = createSkids(scene);
@@ -31,11 +31,13 @@ const hideFromPaint = [smoke.points];
 function takeCar(id) {
   const K = CARS[id]; if (!K.model) { K.model = K.build(); scene.add(K.model.car); K.bodyY = K.model.body.position.y; K.flames = createFlames(K.model.body, K.model.pipes); hideFromPaint.push(K.model.car); K.reflections = createReflections(renderer, scene, K.model.car, hideFromPaint); }
   for (const k of Object.values(CARS)) if (k.model) k.model.car.visible = k === K;
-  carId = id; ({ model, flames, reflections } = K); useSpec(id); for (const b of document.querySelectorAll('[data-car]')) b.setAttribute('aria-pressed', String(b.dataset.car === id));
+  carId = id; ({ model, flames, reflections } = K); useSpec(id); voiceOf(); for (const b of document.querySelectorAll('[data-car]')) b.setAttribute('aria-pressed', String(b.dataset.car === id));
 }
-takeCar(carId);
 let sound = null;
+function voiceOf() { sound?.engine(...CARS[carId].voice); }
+takeCar(carId);
 try { sound = createSound({ onPop: p => flames.pop(p) }); } catch (e) { console.warn('No sound:', e); }
+voiceOf();
 
 // ---------- Maps: built when first chosen, then kept ----------
 const circuit = async (group, id) => { const [{ circuitBuilder }, plan] = await Promise.all([import('./circuit.js'), import(`./${id}-plan.js`)]); return circuitBuilder(plan.default)(group); };
@@ -184,7 +186,7 @@ const air = { y: 0, vy: 0, up: 0, ground: 0 };
 // On a track the car goes back on the road where it is, still rolling, and the lap goes on.
 function reset(fresh = false) {
   const T = city.track, here = T && !fresh && started ? T.locate(car.x, car.z).s : null;
-  if (here !== null) { const [x, z] = T.pathAt(here), [tx, tz] = T.dirAt(here); car = createCar(x, z, Math.atan2(tx, tz)); car.u = 8; car.wheel = 8 / CAR.wheelR; car.gear = 1; }
+  if (here !== null) { const [x, z] = T.pathAt(here), [tx, tz] = T.dirAt(here); car = createCar(x, z, Math.atan2(tx, tz)); car.u = 8; car.wheel = car.back = 8 / CAR.wheelR; car.gear = 1; }
   else { car = createCar(city.spawn.x, city.spawn.z, city.spawn.h); laps?.stop(); lapFirst = true; }
   line?.restart(); camYaw = car.h; lean = { roll: 0, pitch: 0 }; Object.assign(air, { y: city.snow || city.hills ? level(car.x, car.z).y : 0, vy: 0, up: 0 }); air.ground = air.y; if (here !== null) return;
   for (const c of cones) Object.assign(c, { x: c.home[0], z: c.home[1], y: 0, vx: 0, vz: 0, vy: 0, tilt: 0, yaw: 0, hit: false });
@@ -281,15 +283,25 @@ function moveCones(dt) {
   if (moved) drawCones();
 }
 
-// The other player's car: like hitting a wall that moves, and each device moves only its own car, by half.
+// The other player's car. Each device moves only its own car, so whoever sees the hit first takes half of the shock and sends the other half over.
+// For a moment after that the two only keep apart, or the same hit would count again and again.
 function meet() {
   for (const o of together.solids()) {
     if (Math.abs(o.x - car.x) > 6 || Math.abs(o.z - car.z) > 6 || Math.abs(o.y - lift.y) > 1.4) continue;
     const s = Math.sin(car.h), c = Math.cos(car.h), S = Math.sin(o.h), C = Math.cos(o.h), mine = [CAR.front - CAR.half, (CAR.front + CAR.back) / 2, CAR.back + CAR.half], theirs = [o.front - o.half, (o.front + o.back) / 2, o.back + o.half]; let most = 0, hit = null;
     for (const f of mine) for (const g of theirs) { const ax = car.x + f * s, az = car.z + f * c, bx = o.x + g * S, bz = o.z + g * C, dx = ax - bx, dz = az - bz, d = Math.hypot(dx, dz) || 1e-3, deep = CAR.half + o.half - d; if (deep > most) { most = deep; hit = [ax - dx / d * CAR.half, az - dz / d * CAR.half, dx / d, dz / d]; } }
-    if (!hit) continue; const du = s * o.vx + c * o.vz, dv = c * o.vx - s * o.vz, was = [car.u, car.v, car.r]; car.u -= du; car.v -= dv; bump(hit[0], hit[1], hit[2], hit[3], most * .5); car.u += du; car.v += dv;
-    car.u = (car.u + was[0]) / 2; car.v = (car.v + was[1]) / 2; car.r = (car.r + was[2]) / 2;
+    if (!hit) continue; const [x, z, nx, nz] = hit;
+    if (o.shaken) { car.x += nx * most * .1; car.z += nz * most * .1; continue; }
+    const vx = s * car.u + c * car.v, vz = c * car.u - s * car.v, was = car.r, du = s * o.vx + c * o.vz, dv = c * o.vx - s * o.vz;
+    car.u -= du; car.v -= dv; bump(x, z, nx, nz, most * .5); car.u += du; car.v += dv;
+    const px = (s * car.u + c * car.v - vx) / 2, pz = (c * car.u - s * car.v - vz) / 2; car.r = (car.r + was) / 2; if (Math.hypot(px, pz) < .15) continue;
+    car.u = s * (vx + px) + c * (vz + pz); car.v = c * (vx + px) - s * (vz + pz); together.shove(o.id, [x, z, -px, -pz]);
   }
+}
+// The other half of a hit, sent by the other player's device.
+function shoved([x, z, dx, dz]) {
+  const s = Math.sin(car.h), c = Math.cos(car.h), rx = x - car.x, rz = z - car.z; if (Math.hypot(rx, rz) > 6) return;
+  car.u += s * dx + c * dz; car.v += c * dx - s * dz; car.r = Math.max(-4, Math.min(4, car.r + (rz * dx - rx * dz) * CAR.mass / CAR.inertia)); lastHit = clock; sound?.hit(Math.min(1, Math.hypot(dx, dz) / 7));
 }
 
 // ---------- Main loop ----------
@@ -345,7 +357,7 @@ function snowEffects(t, vx, vz, s, c, speed, rear, front, splash) {
     const [x, z] = world(l, f), y = city.groundY(x, z), ice = city.onIce(x, z), bank = city.deepSnow(x, z);
     skids.mark(i, x, z, Math.min(.55, .10 * Math.min(1, speed / 3) + slip * .07) * (1 - .55 * ice) * (1 - bank), y + .012);
     if (!splash || speed + slip < 2.5) return;
-    const kick = i > 1 ? car.wheel * CAR.wheelR - car.u : 0, amount = (Math.min(1, speed / 24) * .35 + Math.min(1, slip / 9) * 1.5 + bank * Math.min(1, speed / 8) * 1.6) * (1 - .72 * ice);
+    const kick = i > 1 !== CAR.fwd ? car.wheel * CAR.wheelR - car.u : 0, amount = (Math.min(1, speed / 24) * .35 + Math.min(1, slip / 9) * 1.5 + bank * Math.min(1, speed / 8) * 1.6) * (1 - .72 * ice);
     for (let k = amount + Math.random(); k > 1; k--) smoke.powder(x + (Math.random() - .5) * .25, y + .12, z + (Math.random() - .5) * .25, vx * .42 - s * kick * .22, 1 + Math.min(2.6, (speed + slip) * .09) + bank * 1.4, vz * .42 - c * kick * .22, Math.min(.34, .09 + slip * .022 + bank * .14));
   });
 }
@@ -363,11 +375,12 @@ function effects(dt, input) {
     if (splash && water > 0.3 && speed + slip > 3) for (let k = 0; k < 2; k++) smoke.spray(x, 0.08, z, vx * 0.45, vz * 0.45, Math.min(0.6, 0.12 + (speed + slip) * 0.02));
     if (splash && slip > 4 && Math.random() < 0.18) smoke.grit(x, y + 0.06, z, vx * 0.5, vz * 0.5);
   });
-  puffs += Math.min(95, rear * 13) * (1 - 0.75 * wet) * (city.dry ? 1 - off : 1) * (flying ? 0 : 1) * dt;
+  const pulling = CAR.fwd && front > rear;             // smoke comes from the axle that slides most
+  puffs += Math.min(95, Math.max(rear, CAR.fwd ? front : 0) * 13) * (1 - 0.75 * wet) * (city.dry ? 1 - off : 1) * (flying ? 0 : 1) * dt;
   while (puffs > 1) {
     puffs--;
-    const [x, z] = world((Math.random() < .5 ? t : -t) + (Math.random() - .5) * .2, -CAR.b - .15), kick = car.wheel * CAR.wheelR - car.u;
-    smoke.puff(x, .16 + (city.hills ? city.groundY(x, z) : 0), z, vx * .35 - s * kick * .16, vz * .35 - c * kick * .16, Math.min(.42, .1 + rear * .03));
+    const [x, z] = world((Math.random() < .5 ? t : -t) + (Math.random() - .5) * .2, pulling ? CAR.a - .3 : -CAR.b - .15), kick = pulling || !CAR.fwd ? car.wheel * CAR.wheelR - car.u : 0;
+    smoke.puff(x, .16 + (city.hills ? city.groundY(x, z) : 0), z, vx * .35 - s * kick * .16, vz * .35 - c * kick * .16, Math.min(.42, .1 + Math.max(rear, pulling ? front : 0) * .03));
   }
   smoke.update(dt); flames.update(dt); if (!started) return;
   const heard = { wet, speed, air: flying ? 1 : 0 };
@@ -408,7 +421,7 @@ function draw(dt, input) {
   model.car.position.set(car.x, lift.y, car.z); model.car.rotation.set(lift.pitch, car.h, lift.roll, 'YXZ');
   lean.roll += (car.ay * 0.0085 - lean.roll) * ease(8); lean.pitch += (-car.ax * 0.0065 - lean.pitch) * ease(8);
   model.body.rotation.set(lean.pitch, 0, lean.roll); lift.bump *= 1 - ease(9); model.body.position.y = CARS[carId].bodyY - lift.bump;
-  spin[0] += car.u / CAR.wheelR * dt; spin[1] += car.wheel * dt;
+  spin[0] += (CAR.fwd ? car.wheel : car.u / CAR.wheelR) * dt; spin[1] += (CAR.fwd ? car.back : car.wheel) * dt;
   model.wheels.forEach((w, i) => { w.spin.rotation.x = spin[i >> 1]; if (i < 2) w.pivot.rotation.y = car.steer; });
   model.glow.value += (((car.reversing ? input.gas : input.brake) || input.hand ? 1 : 0) - model.glow.value) * ease(25);
 
@@ -460,7 +473,7 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 const together = createTogether({
-  scene, hide: hideFromPaint, cars: CARS, maps: MAPS, note, go: useMap, clock: clockText, look: () => reflections.map, beep: last => sound?.lap(last),
+  scene, hide: hideFromPaint, cars: CARS, maps: MAPS, note, go: useMap, clock: clockText, shoved, look: () => reflections.map, beep: last => sound?.lap(last),
   where() { if (!car || !city) return { map: null }; const s = Math.sin(car.h), c = Math.cos(car.h), T = city.track; return { map: mapId, car: carId, track: !!T, part: T ? ((T.locate(car.x, car.z).s - T.START) % T.LEN + T.LEN) % T.LEN / T.LEN : 0,
     x: car.x, y: lift.y, z: car.z, h: car.h, pitch: lift.pitch + lean.pitch, roll: lift.roll + lean.roll, steer: car.steer, u: car.u, vx: s * car.u + c * car.v, vz: c * car.u - s * car.v, r: car.r, slip: car.rearSlip, brake: model.glow.value > .5 }; },
   // Side by side behind the line, two in each row.
