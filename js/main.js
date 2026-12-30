@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import { createGraphics } from './graphics.js';
-import { createSky, MOOD_OF } from './sky.js';
+import { createSky, moodOf, otherTime, TIMES } from './sky.js';
 import { createGroundMaterial, createPavementMaterial, puddleAt, setWet } from './surfaces.js';
 import { createSmoke, createSkids } from './effects.js';
 import { buildCity, SPAWN } from './city.js';
 import { groundY as groundAt } from './city-plan.js';
 import { createGhost, createLaps, clockText } from './laps.js';
 import { gridPlace, startGrid } from './start-grid.js';
-import { createRacingLine } from './racing-line.js';
+import { createRacingLine, VANS } from './racing-line.js';
 import { buildCar } from './car.js';
 import { buildTourneo } from './car-tourneo.js';
 import { buildE36 } from './car-e36.js';
@@ -19,8 +19,12 @@ import { createFlames } from './flames.js';
 import { createSound } from './sound.js';
 import { createFlow } from './flow.js';
 import { createShared } from './shared.js';
+import { createPhoto } from './photo.js';
 import { buildRoastery, HOME } from './roastery.js';
+import { coffeeStand } from './coffee.js';
 import { createDamage, createChips, LEAST } from './damage.js';
+import { quickest } from './pace.js';
+import { SOIL } from './finish.js';
 import { createCar, step, CAR, DEFAULT_TUNE, useSpec } from './physics.js';
 
 const $ = id => document.getElementById(id), DEG = 180 / Math.PI;
@@ -44,16 +48,16 @@ function takeCar(id) {
   carId = id; ({ model, flames, reflections, damage } = K); useSpec(id); voiceOf();
 }
 let sound = null;
-function voiceOf() { sound?.engine(...CARS[carId].voice); }
+function voiceOf() { sound?.engine(...CARS[carId].voice, CAR.redline); }
 takeCar(carId);
-try { sound = createSound({ onPop: p => { flames.pop(p); flow.spots.pop(); } }); } catch (e) { console.warn('No sound:', e); }
+try { sound = createSound({ onPop: p => { flames.pop(p); flow.pop(); } }); } catch (e) { console.warn('No sound:', e); }
 voiceOf();
 
 // ---------- Maps: built when first chosen, then kept ----------
 const circuit = async (group, id) => { const [{ circuitBuilder }, plan] = await Promise.all([import('./circuit.js'), import(`./${id}-plan.js`)]); return circuitBuilder(plan.default)(group, renderer); };
 const winter = async (group, id) => { const [{ winterBuilder }, plan] = await Promise.all([import('./forest.js'), import(`./${id}-plan.js`)]); return winterBuilder(plan)(group, renderer); };
 const MAPS = {
-  city: { name: 'City', build: async group => (group.add((await import('./city-spots.js')).paintSpots(groundAt)), { ...buildCity(group, { groundMaterial: createGroundMaterial(), pavementMaterial: createPavementMaterial() }), spawn: SPAWN, gridWidth: -7 }) },
+  city: { name: 'City', build: async group => { group.add((await import('./city-spots.js')).paintSpots(groundAt)); const made = buildCity(group, { groundMaterial: createGroundMaterial(), pavementMaterial: createPavementMaterial() }); coffeeStand(group, made.boxes); return { ...made, spawn: SPAWN, gridWidth: -7 }; } },
   forest: { name: 'Winter forest', build: group => winter(group, 'forest') },
   lake: { name: 'Frozen lake', build: group => winter(group, 'lake') },
   circuit: { name: 'Race track', build: group => circuit(group, 'circuit') },
@@ -70,10 +74,18 @@ const home = new THREE.Group(); home.userData.lamps = buildRoastery(home).lamps;
 function scenery() {
   home.visible = !started; for (const o of scene.children) if (o.isPoints || o.isMesh && o.userData.ground) o.visible = started;       // smoke and tyre marks stay on the map
   for (const m of Object.values(MAPS)) if (m.group) m.group.visible = started && m.made === city;
-  lamps.splice(0, Infinity, ...(started ? city?.lamps ?? [] : home.userData.lamps)); graphics.useMood(started ? MOOD_OF[mapId] : 'home'); graphics.refresh();
+  lamps.splice(0, Infinity, ...(started ? city?.lamps ?? [] : home.userData.lamps)); graphics.useMood(started ? moodOf(mapId, daytime.time) : 'home'); graphics.refresh();
   if (started) { if (city) { city.update?.(0, car.x, car.z); model.car.position.set(car.x, city.groundY(car.x, car.z), car.z); model.car.rotation.set(0, car.h, 0); } } else { const { x, z, h } = HOME.car; model.car.position.set(x, 0, z); model.car.rotation.set(0, h, 0); model.body.rotation.set(0, 0, 0); model.body.position.y = CARS[carId].bodyY; }
   setWet(!started); reflections.now();                 // the car must be in its new place first, or its paint mirrors the wrong spot
 }
+// Day, evening or night: picked at random when a map is opened, and again for the next drive from the start screen. `since` is when, in milliseconds.
+const daytime = { time: null, since: 0 };
+function pickTime() {
+  const met = together.light(mapId); if (met) return setTime(met.time, met.age);      // somebody is there already
+  let last = daytime.time; try { last ??= localStorage.getItem('drift-time'); } catch { /* storage is optional */ }
+  setTime(otherTime(last), 0);
+}
+function setTime(time, age) { daytime.time = time; daytime.since = performance.now() - age * 1000; try { localStorage.setItem('drift-time', time); } catch { /* storage is optional */ } }
 let city = null, cones = [], coneMesh = null, tall = [], laps = null, line = null, mapId = null, mapBusy = false;   // `city` is whichever map is showing
 async function useMap(id) {
   if (mapBusy || id === mapId || !MAPS[id]) return;
@@ -85,12 +97,14 @@ async function useMap(id) {
       try { M.made = await M.build(group); M.group = group; } catch (e) { scene.remove(group); throw e; }
       if (!M.made.noGrid) group.add(startGrid(M.made)); M.tall = M.made.boxes.filter(b => b.x1 - b.x0 > 3 && b.z1 - b.z0 > 3);
       if (M.made.track) { 
-        const knots = (await import(`./line-${id}.js`)).default, line = M.line = createRacingLine(M.made.track, knots, id, M.made.groundY); line.group.userData.ground = true; group.add(line.group);
-        M.lapsOf = {}; hideFromPaint.push(line.group);
+        const knots = (await import(`./line-${id}.js`)).default; M.lines = {};
+        // The line is as fast as the car can follow it, so each van has one of its own.
+        M.lineOf = car => { const k = VANS[car] ? car : 'car', was = M.lines[k]; if (was) return was; const l = M.lines[k] = createRacingLine(M.made.track, knots, id, M.made.groundY, car); l.group.userData.ground = true; group.add(l.group); hideFromPaint.push(l.group); return l; };
+        M.lapsOf = {};
         M.guide = dt => { const q = line.guide(dt, Math.hypot(car.u, car.v)); q.y = M.made.track.roadY?.(M.made.track.locate(q.x, q.z).s) ?? 0; return q; };
       }
     }
-    laps?.stop(); mapId = id; city = M.made; ({ cones, coneMesh } = city); tall = M.tall; line = M.line ?? null; if (rival?.map !== id) rival = null; takeLaps(); showAids(); sound?.place(id); mapImage = null; $('map').setAttribute('aria-label', M.name + ' map');
+    laps?.stop(); mapId = id; pickTime(); city = M.made; for (const k of Object.values(CARS)) { k.model?.finish.wash(); k.model?.finish.cool(); } ({ cones, coneMesh } = city); tall = M.tall; if (rival?.map !== id) rival = null; takeLaps(); showAids(); sound?.place(id); mapImage = null; $('map').setAttribute('aria-label', M.name + ' map');
     skids.clear(); skids.tint(city.snow ? 0x37465a : 0x0a0a0c); reset(true); $('lap').hidden = !laps; showLap(true);
     if (!started && !M.warm) {                         // one unseen frame of the new map, so that Drive starts without a stutter
       M.warm = started = true; scenery(); camera.position.set(car.x - Math.sin(car.h) * 6, model.car.position.y + 2, car.z - Math.cos(car.h) * 6); camera.lookAt(car.x, model.car.position.y + 1, car.z);
@@ -105,8 +119,8 @@ async function useMap(id) {
 }
 // Each car has its own best laps and its own ghost.
 function takeLaps() {
-  const M = MAPS[mapId]; laps?.stop(); laps = null; if (!M.lapsOf) return;
-  if (!M.lapsOf[carId]) { const l = M.lapsOf[carId] = createLaps(scene, model.car, M.made.track, carId === 'e46' ? mapId : `${mapId}-${carId}`); hideFromPaint.push(l.ghost); l.guide = M.guide; }
+  const M = MAPS[mapId]; line = M.lineOf?.(carId) ?? null; for (const l of Object.values(M.lines ?? {})) l.group.visible = false; laps?.stop(); laps = null; if (!M.lapsOf) return;
+  if (!M.lapsOf[carId]) { const l = M.lapsOf[carId] = createLaps(scene, model.car, M.made.track, carId === 'e46' ? mapId : `${mapId}-${carId}`, quickest(carId, mapId)); hideFromPaint.push(l.ghost); l.guide = M.guide; }
   laps = M.lapsOf[carId]; laps.rival = rival;
 }
 // Another player's best lap on this map, driven by its ghost in that player's own car. Null brings back your own ghost.
@@ -120,8 +134,9 @@ function useCar(id) {
   if (city) { takeLaps(); showAids(); reset(true); showLap(true); lift.y = city.groundY(car.x, car.z); scenery(); } if (!started) sound?.blip();
   if (started) note(CARS[id].name); try { localStorage.setItem('drift-car', id); } catch { /* storage is optional */ }
 }
+let photo = null;
 // On an upright phone the page is turned a quarter by the style sheet, so the size comes from the page and not from the window.
-function resize() { const w = document.body.offsetWidth, h = document.body.offsetHeight; if (w && h) graphics.resize(w, h); }
+function resize() { const w = document.body.offsetWidth, h = document.body.offsetHeight; if (w && h) graphics.resize(w, h); photo?.redraw(); }
 addEventListener('resize', resize); resize();
 
 // ---------- Input ----------
@@ -138,12 +153,14 @@ addEventListener('keydown', e => {
   if (side && e.target.closest?.('.side') && (e.target.matches('input') && e.code.startsWith('Arrow') || ['Tab', 'Enter', 'Space'].includes(e.code))) return;
   if (button && ['Enter', 'Space', 'Tab'].includes(e.code)) return;
   if (at === 'menu' && !side && e.code.startsWith('Arrow') && !e.repeat) { e.preventDefault(); const d = e.code === 'ArrowRight' || e.code === 'ArrowDown' ? 1 : -1, turn = (l, now) => l[(l.indexOf(now) + d + l.length) % l.length]; if (/Left|Right/.test(e.code)) useMap(turn(Object.keys(MAPS), mapId)); else flow.setMode(turn(flow.modes, flow.mode)); return; }
+  if (at === 'photo') { if (e.code === 'KeyO') { if (!e.repeat) flow.photo(); } else photo.key(e); return; }
   if (e.code in KEYS) { if (at !== 'drive') return; e.preventDefault(); down[KEYS[e.code]].add(e.code); return; }
   if (e.repeat) return;
   if (e.code === 'KeyR') { if (at === 'drive') reset(); else if (at === 'result') $('again').click(); }
   else if (e.code === 'KeyN' || e.code === 'KeyV') { if (at === 'drive' || at === 'menu') change(e.code === 'KeyN'); }
   else if (e.code === 'KeyT') flow.side(side === 'tune' ? null : 'tune');
   else if (e.code === 'KeyP') flow.side(side === 'duo' ? null : 'duo');
+  else if (e.code === 'KeyO') flow.photo();
   else if (e.code === 'KeyF') { if (at === 'drive') swapView(); }
   else if (e.code === 'KeyH') { if (at === 'drive') repair(); }
   else if (e.code === 'KeyM') mute();
@@ -159,7 +176,7 @@ addEventListener('keyup', e => { if (e.code in KEYS) down[KEYS[e.code]].delete(e
 for (const ev of ['pointerdown', 'pointerup', 'keydown']) addEventListener(ev, () => { if (!started && !paused) sound?.start(); sound?.wake(); }, true);
 document.addEventListener('click', e => { const b = e.target.closest?.('button'); if (b && b.closest('.screen, .side, dialog, #top')) sound?.tap(!!b.closest('.pick')); }, true);
 addEventListener('blur', releaseAll);
-const quiet = () => { sound?.home(!started); if (paused || flow.screen === 'pause' && !shared()) sound?.suspend(); else sound?.resume(); };
+const quiet = () => { sound?.home(!started); if (paused || flow.screen === 'photo' || flow.screen === 'pause' && !shared()) sound?.suspend(); else sound?.resume(); };
 const shared = () => together.state === 'on';       // with another player on the line the world doesn't stop for a menu
 document.addEventListener('visibilitychange', () => { paused = document.hidden; releaseAll(); if (paused && flow.screen === 'drive' && !shared()) flow.pause(); quiet(); });
 // Phones that allow it get the whole screen, locked sideways. iPhones don't, and use the turned page instead.
@@ -217,6 +234,11 @@ function setAid(k) { aids[k] = !aids[k]; showAids(); note(`${AIDS[k]} ${aids[k] 
 for (const k in aids) $('aid-' + k).addEventListener('click', e => { setAid(k); e.currentTarget.blur(); });
 function mute() { const m = sound?.toggleMute(); $('mute').textContent = m ? 'Sound off' : 'Sound on'; $('mute').setAttribute('aria-pressed', String(!m)); note(m ? 'Sound off' : 'Sound on'); }
 $('mute').addEventListener('click', e => { mute(); e.currentTarget.blur(); });
+// The announcer can be turned off by itself; the words on the screen stay.
+let voice = true; try { voice = localStorage.getItem('drift-voice') !== 'off'; } catch { /* storage is optional */ }
+function setVoice(on) { voice = on; if (sound) { sound.voice = on; if (!on) sound.quiet(); } $('voice').setAttribute('aria-pressed', String(on)); $('voice').lastElementChild.textContent = on ? 'On' : 'Off'; }
+setVoice(voice);
+$('voice').addEventListener('click', e => { setVoice(!voice); if (voice) sound?.say('nice'); note(`Announcer ${voice ? 'on' : 'off'}`); try { localStorage.setItem('drift-voice', voice ? 'on' : 'off'); } catch { /* storage is optional */ } e.currentTarget.blur(); });
 let volume = 0.8; try { const v = parseFloat(localStorage.getItem('drift-volume')); if (v >= 0 && v <= 1) volume = v; } catch { /* storage is optional */ }
 const setVolume = v => { volume = v; sound?.setVolume(v); $('o-volume').textContent = Math.round(v * 100) + '%'; };
 $('volume').value = volume; setVolume(volume);
@@ -232,7 +254,7 @@ const air = { y: 0, vy: 0, up: 0, ground: 0 };
 function reset(fresh = false) {
   const old = car, T = city.track, here = T && !fresh && started ? (T.follow ? T.follow(car.x, car.z, laps?.at).s : T.locate(car.x, car.z).s) : null;
   if (here !== null) { const way = T.branchAt?.(car.x, car.z), [x, z] = way ? [way.x, way.z] : T.pathAt(here), [tx, tz] = T.dirAt(here); car = createCar(x, z, way ? way.h : Math.atan2(tx, tz)); car.u = 8; car.wheel = car.back = 8 / CAR.wheelR; car.gear = 1; }
-  else { const p = gridPlace(city, together.slot); car = createCar(p.x, p.z, p.h); laps?.stop(); lapFirst = true; if (!city.derby || fresh || !started) { damage.repair(); chips.clear(); } }
+  else { const p = !fresh && started && flow.rescue(car) || gridPlace(city, together.slot); car = createCar(p.x, p.z, p.h); laps?.stop(); lapFirst = true; if (!city.derby || fresh || !started) { damage.repair(); chips.clear(); } }
   if (city.derby) { if (fresh || !started) city.derby.reset(carId); else Object.assign(car, createCar(old.x, old.z, Math.atan2(-old.x, -old.z))); }
   line?.restart(); camYaw = car.h; lean = { roll: 0, pitch: 0 }; Object.assign(air, { y: city.snow || city.hills ? level(car.x, car.z).y : 0, vy: 0, up: 0 }); air.ground = air.y; if (here !== null) return;
   for (const c of cones) Object.assign(c, { x: c.home[0], z: c.home[1], y: 0, vx: 0, vz: 0, vy: 0, tilt: 0, yaw: 0, hit: false });
@@ -254,14 +276,15 @@ function dentAt(px, pz, nx, nz, v) {
   lastDent = clock; const [l, f] = local(px, pz), s = Math.sin(car.h), c = Math.cos(car.h); damage.hit(l, .56, f, nx * c - nz * s, nx * s + nz * c, v);
   const y = lift.y + .5; chips.burst(px, y, pz, nx * 1.5 + (s * car.u + c * car.v) * .4, nz * 1.5 + (c * car.u - s * car.v) * .4, Math.min(14, Math.round((v - LEAST) * 1.3))); for (let i = 0; i < Math.min(22, v * 1.6); i++) smoke.grit(px, y, pz, nx * 2, nz * 2);
 }
-function repair() { if (!damage.count) return; if (Math.hypot(car.u, car.v) > 1.5) return note('Stop the car to repair it', 2200); damage.repair(); note('Repaired'); }
+function repair() { const bent = damage.count > 0, dirty = model.finish.dirt > .15; if (!bent && !dirty) return; if (Math.hypot(car.u, car.v) > 1.5) return note(bent ? 'Stop the car to repair it' : 'Stop the car to wash it', 2200); damage.repair(); model.finish.wash(); note(bent ? 'Repaired and washed' : 'Washed'); }
 // Pushes the car out of something solid at (px, pz); (nx, nz) points from the obstacle to the car.
 // `solid` is false for deep snow.
 // `on` is what it is made of, for the sound: 'wall', 'rail', 'tree' or 'car'.
 function bump(px, pz, nx, nz, depth, solid = true, on = 'wall') {
   car.x += nx * depth; car.z += nz * depth;
-  const s = Math.sin(car.h), c = Math.cos(car.h), rx = px - car.x, rz = pz - car.z;
-  let vx = s * car.u + c * car.v, vz = c * car.u - s * car.v;
+  // The car turns about its centre of mass, which in the two vans is not in the middle.
+  const s = Math.sin(car.h), c = Math.cos(car.h), rx = px - car.x - CAR.cg * s, rz = pz - car.z - CAR.cg * c, v = car.v + car.r * CAR.cg;
+  let vx = s * car.u + c * v, vz = c * car.u - s * v;
   const pvx = vx + car.r * rz, pvz = vz - car.r * rx, into = pvx * nx + pvz * nz;
   if (into >= 0) return;
   if (into < -0.8 && clock - lastHit > 0.15) { lastHit = clock; sound?.hit(Math.min(1, -into / 14), solid ? on : 'soft'); if (solid) { flow.crash(-into); if (into < -5) model.pop?.(); } }
@@ -270,10 +293,11 @@ function bump(px, pz, nx, nz, depth, solid = true, on = 'wall') {
     const arm = rz * dx - rx * dz, j = amount / (1 / CAR.mass + arm * arm / CAR.inertia);
     vx += j * dx / CAR.mass; vz += j * dz / CAR.mass; car.r += arm * j / CAR.inertia; return j;
   };
-  hit(nx, nz, -(into < -1.5 ? 1.25 : 1) * into);             // only a real hit bounces; a car that leans on the wall stays there
+  // Only a real hit bounces; a car that leans on the wall stays there. The harder the hit, the more the bodywork crumples and the less it throws the car back.
+  hit(nx, nz, -(into < -1.5 ? 1 + .25 / (1 + (into / 9) ** 2) : 1) * into);
   const along = -pvx * nz + pvz * nx; if (solid) sound?.scrape(Math.abs(along), on);
-  hit(-nz, nx, -Math.sign(along) * Math.min(Math.abs(along), 0.2 * -into));
-  car.u = s * vx + c * vz; car.v = c * vx - s * vz;
+  hit(-nz, nx, -Math.sign(along) * Math.min(Math.abs(along), (.2 + .15 * Math.min(1, -into / 10)) * -into));       // torn metal digs in
+  car.u = s * vx + c * vz; car.v = c * vx - s * vz - car.r * CAR.cg;
   if (Math.abs(car.r) > 3) car.r = Math.sign(car.r) * (3 + 1.6 * Math.tanh((Math.abs(car.r) - 3) / 3));   // bodywork crumples: a crash turns the car, it doesn't make it a spinning top
 }
 // Overlap between the car and an upright box: the axis with the least overlap says which way to push.
@@ -356,7 +380,7 @@ function meet() {
 // The other half of a hit, sent by the other player's device.
 function shoved([x, z, dx, dz]) {
   const s = Math.sin(car.h), c = Math.cos(car.h), rx = x - car.x, rz = z - car.z; if (Math.hypot(rx, rz) > 6) return;
-  car.u += s * dx + c * dz; car.v += c * dx - s * dz; car.r = Math.max(-4, Math.min(4, car.r + (rz * dx - rx * dz) * CAR.mass / CAR.inertia)); lastHit = clock; const push = Math.hypot(dx, dz); sound?.hit(Math.min(1, push / 7)); if (push * 1.6 > LEAST) dentAt(x, z, dx / push, dz / push, push * 1.6);
+  car.u += s * dx + c * dz; car.v += c * dx - s * dz; car.r = Math.max(-4, Math.min(4, car.r + (rz * dx - rx * dz) * CAR.mass / CAR.inertia)); lastHit = clock; const push = Math.hypot(dx, dz); sound?.hit(Math.min(1, push / 7), 'car'); if (push * 1.6 > LEAST) dentAt(x, z, dx / push, dz / push, push * 1.6);
 }
 
 // ---------- Main loop ----------
@@ -415,6 +439,14 @@ function advance(dt, input) {
   moveCones(dt);
 }
 let sprayed = 0, wet = 0;
+// Dirt gathers with every metre driven: slowly from the road, faster from puddles, and quickly off the road and in snow. Hard stops heat the brakes.
+function wearFinish(dt, input, speed) {
+  const go = Math.min(1, speed / 18), slip = Math.min(1, car.rearSlip / 8), grounded = air.up < .06; let soil = .0032, tint = SOIL.road;
+  if (city.snow) { soil = .010 + .03 * slip + .05 * deep; tint = SOIL.snow; }
+  else if (city.dry && (loose > .2 || off > .2)) { const mud = off > loose; soil = mud ? .055 * off : .022 * loose; tint = mud ? SOIL.earth : SOIL.dust; }
+  else soil += .022 * wet;
+  model.finish.update(dt, { brake: grounded ? car.reversing ? input.gas : input.brake : 0, hand: grounded && input.hand ? 1 : 0, speed, soil: grounded ? soil * go : 0, tint });
+}
 // Every wheel throws up snow; a sliding one throws a lot more. On clean ice there is little to throw.
 function snowEffects(t, vx, vz, s, c, speed, rear, front, splash) {
   if (air.up > .06) { for (let i = 0; i < 4; i++) skids.mark(i, 0, 0, 0); return; }
@@ -432,7 +464,7 @@ let fume = 0;
 function engineSmoke(dt, vx, vz) { chips.update(dt, city.groundY); const h = Math.max(0, damage.hurt.front - .45); if (h > 0) fume += h * 34 * dt; while (fume > 1) { fume--; const [x, z] = world((Math.random() - .5) * .7, CAR.front - .55); smoke.puff(x, lift.y + .95, z, vx * .55, vz * .55, .1 + h * .3); } }
 function effects(dt, input) {
   const s = Math.sin(car.h), c = Math.cos(car.h), vx = s * car.u + c * car.v, vz = c * car.u - s * car.v, t = CAR.track / 2, speed = Math.hypot(car.u, car.v);
-  const rear = Math.max(0, car.rearSlip - 2.2), front = Math.max(0, car.frontSlip - 3); wet = 0; sprayed += dt; const flying = city.hills && air.up > .06;
+  wearFinish(dt, input, speed); const rear = Math.max(0, car.rearSlip - 2.2), front = Math.max(0, car.frontSlip - 3); wet = 0; sprayed += dt; const flying = city.hills && air.up > .06;
   const splash = sprayed > 0.016; if (splash) sprayed = 0;
   if (city.snow) { snowEffects(t, vx, vz, s, c, speed, rear, front, splash); engineSmoke(dt, vx, vz); smoke.update(dt); flames.update(dt); if (started) sound?.update(dt, car, input, { wet: .8, spray: 0, speed, snow: 1, ice: city.onIce(car.x, car.z), air: air.up > .06 ? 1 : 0 }); return; }
   [[t, CAR.a, front], [-t, CAR.a, front], [t, -CAR.b, rear], [-t, -CAR.b, rear]].forEach(([l, f, slip], i) => {
@@ -480,7 +512,7 @@ function drawMap() {
   if (!mapImage) { mapImage = document.createElement('canvas'); mapImage.width = mapImage.height = size * 2; mapInfo = city.minimap(mapImage.getContext('2d'), size * 2); }
   map.clearRect(0, 0, size * 2, size * 2); map.drawImage(mapImage, 0, 0);
   if (city.derby) { map.fillStyle = '#e0b072'; for (const [x, z] of city.derby.boxDots()) map.fillRect(mapInfo.ox + x * mapInfo.scale - 2, mapInfo.oy + z * mapInfo.scale - 2, 4, 4); }
-  for (const [x, z, color] of city.derby ? [...together.dots(), ...city.derby.dots()] : together.dots()) { map.fillStyle = color; map.strokeStyle = '#1c1424'; map.lineWidth = 3; map.beginPath(); map.arc(mapInfo.ox + x * mapInfo.scale, mapInfo.oy + z * mapInfo.scale, 9, 0, 7); map.stroke(); map.fill(); }
+  for (const [x, z, color] of [...together.dots(), ...(city.derby?.dots() ?? []), ...flow.coffee.dots()]) { map.fillStyle = color; map.strokeStyle = '#1c1424'; map.lineWidth = 3; map.beginPath(); map.arc(mapInfo.ox + x * mapInfo.scale, mapInfo.oy + z * mapInfo.scale, 9, 0, 7); map.stroke(); map.fill(); }
   map.save(); map.translate(mapInfo.ox + car.x * mapInfo.scale, mapInfo.oy + car.z * mapInfo.scale); map.rotate(Math.PI - car.h);
   map.fillStyle = '#ff5a3c'; map.strokeStyle = '#fff6ee'; map.lineWidth = 3; map.beginPath(); map.moveTo(0, -13); map.lineTo(9, 11); map.lineTo(0, 6); map.lineTo(-9, 11); map.closePath(); map.stroke(); map.fill(); map.restore();
 }
@@ -503,7 +535,7 @@ function draw(dt, input) {
   // In the air the car keeps the slope it left with and its nose sinks slowly.
   if (city.hills && air.up > .06) lift.pitch += (.05 - lift.pitch) * ease(1.1); else lift.pitch += ((rl + rr - fl - fr) / 2 / (CAR.a + CAR.b) - lift.pitch) * ease(soft); lift.roll += ((fl + rl - fr - rr) / 2 / CAR.track - lift.roll) * ease(soft);
   model.car.position.set(car.x, lift.y, car.z); model.car.rotation.set(lift.pitch, car.h, lift.roll, 'YXZ');
-  lean.roll += (car.ay * 0.0085 - lean.roll) * ease(8); lean.pitch += (-car.ax * 0.0065 - lean.pitch) * ease(8);
+  { const soft = 8 / Math.sqrt(CAR.sway); lean.roll += (car.ay * 0.0085 * CAR.sway - lean.roll) * ease(soft); lean.pitch += (-car.ax * 0.0065 * Math.sqrt(CAR.sway) - lean.pitch) * ease(soft); }   // a van on soft springs leans further and takes longer over it
   model.body.rotation.set(lean.pitch, 0, lean.roll); lift.bump *= 1 - ease(9); model.body.position.y = CARS[carId].bodyY - lift.bump;
   spin[0] += (CAR.fwd ? car.wheel : CAR.awd ? car.back : car.u / CAR.wheelR) * dt; spin[1] += (CAR.fwd ? car.back : car.wheel) * dt;
   if (model.update?.(dt)) sound?.hit(.16);
@@ -535,8 +567,8 @@ function draw(dt, input) {
   text('kmh', String(Math.round(speed * 3.6)));
   { const pct = Math.round(damage.hurt.all * 100); if (shown.hurt !== pct) { shown.hurt = pct; $('hurt').hidden = pct < 1; $('hurt-is').textContent = `Damage ${pct}%`; $('hurt').classList.toggle('bad', pct >= 50); } }
   text('gear', input.clutch ? 'N' : car.reversing ? 'R' : String(car.gear + 1));
-  const turning = Math.min(1, car.rpm / 7000).toFixed(3); if (shown.rev !== turning) { shown.rev = turning; $('rev').style.strokeDashoffset = 100 - turning * 100; $('rev').classList.toggle('hot', car.rpm > 6100); }
-  if (started && dt > 0) flow.update(dt, { car, angle: Math.abs(car.slipAngle) * DEG, speed: car.u > 0 ? speed : 0, air: !!city.hills && air.up > .06, ground: air.up < .06 && (city.dry ? off < .5 : !city.snow || deep < .5) });
+  const share = car.rpm / CAR.redline, turning = Math.min(1, share * 6600 / 7000).toFixed(3); if (shown.rev !== turning) { shown.rev = turning; $('rev').style.strokeDashoffset = 100 - turning * 100; $('rev').classList.toggle('hot', share > .924); }
+  if (started && dt > 0) flow.update(dt, { car, slip: car.slipAngle * DEG, scene: { world: city, size: CAR, others: together.solids(), y: lift.y }, angle: Math.abs(car.slipAngle) * DEG, speed: car.u > 0 ? speed : 0, air: !!city.hills && air.up > .06, ground: air.up < .06 && (city.dry ? off < .5 : !city.snow || deep < .5) });
   if (started) drawMap();
   city.update?.(dt, car.x, car.z); if (line) {
     line.update(car.x, car.z, speed); const over = speed - line.where(line.at + 2 + speed * .3).v, now = over > 1.8 ? 'brake' : over > -.6 ? 'ease' : 'gas';   // a moment ahead, so there is time to react
@@ -547,8 +579,9 @@ function draw(dt, input) {
   if (started && city.track?.streetAt) { const s = city.track.streetAt(laps.at); if (s !== street) { street = s; note(s, 2200); } } else street = '';
   together.update(dt, (...a) => smoke.puff(a[0], a[1], a[2], a[3], a[4], a[5]));
   reflections.update();
-  graphics.render(dt, { car, carObject: model.car, box: CARS[carId].box, lights: 1, onMirror: city.onMirror, mirrored: !city.mirrorNear || city.mirrorNear(camera.position.x, camera.position.z) }); skids.flushed();
+  graphics.render(dt, stage()); skids.flushed();
 }
+const stage = () => ({ car, carObject: model.car, box: CARS[carId].box, lights: 1, onMirror: city.onMirror, mirrored: !city.mirrorNear || city.mirrorNear(camera.position.x, camera.position.z) });
 // Before a race starts the car stays on the line, but you can hold the clutch and rev.
 const inputNow = () => {
   if (flow.over) return { ...ZERO, brake: car.u > 2 ? .7 : 0, hand: car.u <= 2 }; if (!started) return ZERO; const P = pad.read, wait = together.held || flow.held, steer = Math.max(-1, Math.min(1, on('left') - on('right') + thumb + P.steer));
@@ -563,13 +596,15 @@ function readPad() {
   const x = g.axes[0] ?? 0, far = Math.max(0, (Math.abs(x) - .1) / .9); Object.assign(R, { steer: -Math.sign(x) * far ** 1.4, gas: b(7), brake: b(6), hand: held(0) || held(5), clutch: held(2) || held(4) }); if (at !== 'drive') Object.assign(R, { steer: 0, gas: 0, brake: 0, hand: false, clutch: false });
   if (!first && !(now.some(Boolean) && pad.hush)) {
     const turn = (l, v, d) => l[(l.indexOf(v) + d + l.length) % l.length];
-    if (hit(9)) at === 'menu' ? $('go').click() : at === 'result' ? $('again').click() : flow.pause();
+    if (at === 'photo') { if (hit(0)) photo.save(); else if (hit(1) || hit(8) || hit(9)) flow.pause(); }
+    else if (hit(9)) at === 'menu' ? $('go').click() : at === 'result' ? $('again').click() : flow.pause();
     else if (flow.openSide) { if (hit(1)) { flow.side(null); flow.refocus(); } }
-    else if (at === 'drive') { if (hit(3)) reset(); }
+    else if (at === 'drive') { if (hit(3)) reset(); else if (hit(8)) flow.photo(); }
     else if (hit(0)) { pad.hush = true; $({ menu: 'go', pause: 'resume', result: 'again' }[at]).click(); }
     else if (hit(1) && at !== 'menu') at === 'pause' ? flow.pause() : flow.menu();
     else if (at === 'menu') { if (hit(14) || hit(15)) useMap(turn(Object.keys(MAPS), mapId, hit(15) ? 1 : -1)).then(flow.cards); else if (hit(12) || hit(13)) flow.setMode(turn(flow.modes, flow.mode, hit(13) ? 1 : -1)); else if (hit(3)) { useCar(turn(Object.keys(CARS), carId, 1)); flow.cards(); } }
   }
+  if (at === 'photo') photo.stick((g.axes[2] ?? 0) + x, (g.axes[3] ?? 0) + (g.axes[1] ?? 0), b(7) - b(6));
   if (!now.some(Boolean)) pad.hush = false; if (pad.hush) R.hand = false; pad.was = now;
 }
 // On a slow computer the picture gets smaller first. If that isn't enough, the costliest steps go off one by one.
@@ -585,21 +620,28 @@ function frame(now) {
   easeLoad(now - last); readPad();
   const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
   const still = flow.screen === 'pause' && !shared();
-  if (!paused && city && !mapBusy) { if (still) { if (++idle % 6 === 0) draw(0, ZERO); } else if (!started) drawHome(dt); else { const input = inputNow(); clock += dt; if (started) advance(dt, input); effects(dt, input); draw(dt, input); } }
+  if (!paused && city && !mapBusy) { if (flow.screen === 'photo') photo.frame(); else if (still) { if (++idle % 6 === 0) draw(0, ZERO); } else if (!started) drawHome(dt); else { const input = inputNow(); clock += dt; if (started) advance(dt, input); effects(dt, input); draw(dt, input); } }
   requestAnimationFrame(frame);
 }
 const together = createTogether({
   raced: (...a) => flow.raced(...a), scene, hide: hideFromPaint, cars: CARS, maps: MAPS, note, go: useMap, clock: clockText, shoved, look: () => reflections.map, beep: go => sound?.count(go),
-  where() { if (!car || !city) return { map: null }; const s = Math.sin(car.h), c = Math.cos(car.h), T = city.track; return { map: mapId, car: carId, track: !!T, part: T ? (((T.follow ? T.follow(car.x, car.z, laps?.at) : T.locate(car.x, car.z)).s - T.START) % T.LEN + T.LEN) % T.LEN / T.LEN : 0,
+  where() { if (!car || !city) return { map: null }; const s = Math.sin(car.h), c = Math.cos(car.h), T = city.track; return { map: mapId, time: daytime.time, age: (performance.now() - daytime.since) / 1000, car: carId, track: !!T, part: T ? (((T.follow ? T.follow(car.x, car.z, laps?.at) : T.locate(car.x, car.z)).s - T.START) % T.LEN + T.LEN) % T.LEN / T.LEN : 0,
     x: car.x, y: lift.y, z: car.z, h: car.h, pitch: lift.pitch + lean.pitch, roll: lift.roll + lean.roll, steer: car.steer, u: car.u, vx: s * car.u + c * car.v, vz: c * car.u - s * car.v, r: car.r, slip: car.rearSlip, brake: model.glow.value > .5, dents: [damage.repairs, damage.count, damage.log] }; },
+  // Everybody on a map has the same time of day.
+  daylight(time, age) { const was = daytime.time; setTime(time, age); if (was !== time && started) scenery(); },
   // Everybody in their own painted box behind the line.
   line() { flow.race(); if (!started) wake(); reset(true); },
 });
 function wake() { const was = started; started = true; if (!was) scenery(); sound?.start(); quiet(); }
 const board = createShared({ cars: CARS, maps: MAPS, changed: () => flow.records() });
-const flow = createFlow({ shared: board, chase, get rival() { return rival; }, cars: CARS, maps: MAPS, clock: clockText, note, useMap, useCar, sound: () => sound, together: () => together, fill: fillScreen, get carId() { return carId; }, get mapId() { return mapId; }, get busy() { return mapBusy; },
+photo = createPhoto({ camera, graphics, note, name: () => mapId, room: clearBack, floor: (x, z) => city.groundY(x, z), pause: () => flow.pause(), get bounds() { return city.bounds; }, get blurs() { return graphics.words[10].on; },
+  get car() { const s = Math.sin(car.h), c = Math.cos(car.h); return { x: car.x, y: lift.y, z: car.z, h: car.h, vx: s * car.u + c * car.v, vz: c * car.u - s * car.v }; },
+  options: pan => ({ ...stage(), pan }),
+  // The racing line and the ghosts are for driving; they stay out of the picture.
+  clean(on) { if (line) line.group.visible = !on && aids.line; if (on && laps) { laps.ghost.visible = false; if (laps.rival) laps.rival.body.ghost.visible = false; } } });
+const flow = createFlow({ photo: on => photo.show(on), scene, get car() { return car; }, get city() { return city; }, get model() { return model; }, shared: board, chase, get rival() { return rival; }, cars: CARS, maps: MAPS, clock: clockText, note, useMap, useCar, sound: () => sound, together: () => together, fill: fillScreen, get carId() { return carId; }, get mapId() { return mapId; }, get busy() { return mapBusy; },
   begin() { together.cancel(); wake(); reset(true); showLap(true); },
-  leave() { together.cancel(); started = false; releaseAll(); reset(true); scenery(); quiet(); } });
+  leave() { together.cancel(); started = false; releaseAll(); reset(true); pickTime(); scenery(); quiet(); } });
 { // The rev counter is an arc from lower left to lower right.
   const at = (f, r) => { const a = (140 + 260 * f) * Math.PI / 180; return `${(108 + Math.cos(a) * r).toFixed(1)} ${(94 + Math.sin(a) * r).toFixed(1)}`; }, arc = (a, b, r) => `M${at(a, r)}A${r} ${r} 0 ${b - a > .69 ? 1 : 0} 1 ${at(b, r)}`, [track, red, rev, ticks] = $('dash').querySelectorAll('path');
   track.setAttribute('d', arc(0, 1, 84)); rev.setAttribute('d', arc(0, 1, 84)); red.setAttribute('d', arc(6100 / 7000, 1, 84)); ticks.setAttribute('d', Array.from({ length: 8 }, (_, i) => `M${at(i / 7, 74)}L${at(i / 7, 67)}`).join(''));
@@ -607,7 +649,7 @@ const flow = createFlow({ shared: board, chase, get rival() { return rival; }, c
 new MutationObserver(() => { quiet(); if (flow.screen !== 'drive') releaseAll(); }).observe(document.body, { attributes: true, attributeFilter: ['data-screen'] });
 let first = 'city'; try { const saved = localStorage.getItem('drift-map'); if (Object.hasOwn(MAPS, saved)) first = saved; } catch { /* storage is optional */ }
 await useMap(first); if (!city) await useMap('city'); document.body.classList.add('ready'); board.connect();
-window.drift = { pad: readPad, home: drawHome, inputNow, get car() { return car; }, tune, scene, camera, renderer, graphics, get city() { return city; }, get laps() { return laps; }, get line() { return line; }, air, useMap, reset, sound, get flames() { return flames; }, get model() { return model; }, get damage() { return damage; }, swapView, repair, start, useCar, flow, get carId() { return carId; }, together, board, chase,
+window.drift = { photo, daytime, setTime(t) { if (TIMES.includes(t)) { setTime(t, 0); scenery(); } }, pad: readPad, home: drawHome, inputNow, get car() { return car; }, tune, scene, camera, renderer, graphics, get city() { return city; }, get laps() { return laps; }, get line() { return line; }, air, useMap, reset, sound, get flames() { return flames; }, get model() { return model; }, get damage() { return damage; }, swapView, repair, start, useCar, flow, get carId() { return carId; }, together, board, chase,
   frame(dt, input) { const i = { ...ZERO, ...input }; clock += dt; advance(dt, i); effects(dt, i); },
   // Runs the game without waiting for real time; used by the tests.
   sim(secs, input, show = 1) { start(); const i = { ...ZERO, ...input }; for (let t = 0; t < secs; t += 1 / 60) { clock += 1 / 60; advance(1 / 60, i); effects(1 / 60, i); } for (let k = 0; k < show; k++) draw(1 / 60, i); } };

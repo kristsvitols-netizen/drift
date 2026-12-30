@@ -13,12 +13,13 @@ export function createGhost(scene, car, glow = [.25, .85, 1.5]) {
   return { ghost, place(px, py, pz, h, x, z) { ghost.position.set(px, py, pz); ghost.rotation.set(0, h, 0); const d = Math.hypot(px - x, pz - z); mat.uniforms.show.value = Math.min(1, Math.max(0, (d - 1.5) / 5)); ghost.visible = d > 1.5; } };
 }
 
-export function createLaps(scene, car, track, name) {
+// `least` is the quickest lap that can be true; a stored one below it is from before the car was changed.
+export function createLaps(scene, car, track, name, least = 20) {
   const KEY = KEYS + name;
   const { LEN, START } = track, marks = [.2, .4, .6, .8];         // the lap counts only if these are passed in order
   const { ghost, place } = createGhost(scene, car);
   let rival = null, guide = null, gain = null, pace = 0, paceAt = 0, best = null, time = 0, running = false, next = 0, last = null, rec = [], since = 0, before = 0;
-  try { const b = JSON.parse(localStorage.getItem(KEY)); if (b?.time > 20 && Array.isArray(b.path) && b.path.length > 100 && b.path.every(Number.isFinite)) best = b; } catch { /* first visit */ }
+  try { const b = JSON.parse(localStorage.getItem(KEY)); if (b?.time > least && Array.isArray(b.path) && b.path.length > 100 && b.path.every(Number.isFinite)) best = b; } catch { /* first visit */ }
   // `guide` is the car that shows the way while there is no best lap to chase; the map sets it.
   // Where a street is driven both ways, one place is two places on the lap; `was`, the progress a moment ago, tells which.
   const progress = (x, z, was) => (((track.follow ? track.follow(x, z, START + was * LEN) : track.locate(x, z)).s - START) % LEN + LEN) % LEN / LEN;
