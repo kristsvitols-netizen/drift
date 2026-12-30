@@ -50,7 +50,7 @@ try { sound = createSound({ onPop: p => { flames.pop(p); flow.spots.pop(); } });
 voiceOf();
 
 // ---------- Maps: built when first chosen, then kept ----------
-const circuit = async (group, id) => { const [{ circuitBuilder }, plan] = await Promise.all([import('./circuit.js'), import(`./${id}-plan.js`)]); return circuitBuilder(plan.default)(group); };
+const circuit = async (group, id) => { const [{ circuitBuilder }, plan] = await Promise.all([import('./circuit.js'), import(`./${id}-plan.js`)]); return circuitBuilder(plan.default)(group, renderer); };
 const winter = async (group, id) => { const [{ winterBuilder }, plan] = await Promise.all([import('./forest.js'), import(`./${id}-plan.js`)]); return winterBuilder(plan)(group, renderer); };
 const MAPS = {
   city: { name: 'City', build: async group => (group.add((await import('./city-spots.js')).paintSpots(groundAt)), { ...buildCity(group, { groundMaterial: createGroundMaterial(), pavementMaterial: createPavementMaterial() }), spawn: SPAWN, gridWidth: -7 }) },

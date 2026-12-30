@@ -1,4 +1,5 @@
 // A few city blocks at sunset: 3 x 3 blocks with a roundabout, a car park for donuts and a quay on the sunny side.
+import { Greenery, leafMaterial, leafTwigs, windy } from './foliage.js';
 import * as THREE from 'three';
 import { Pile, rgb } from './city-mesh.js';
 import { billboards } from './brand.js';
@@ -302,29 +303,23 @@ export function trafficCones(count) {
 }
 
 export function buildTrees(scene, trees, { random: rnd = cityRandom, ground = groundY, hue = [.08, .15, .55, .30], shared = {} } = {}) {
-  const { leaf, mat, trunkGeo, bark } = shared.made ??= treeParts(rnd), at = new THREE.Object3D(), col = new THREE.Color(), crown = new THREE.InstancedMesh(leaf, mat, trees.length), trunk = new THREE.InstancedMesh(trunkGeo, bark, trees.length);
-  trees.forEach(([x, z, s, r], i) => { at.position.set(x, ground(x, z), z); at.rotation.set(0, r, 0); at.scale.set(s, s * 1.12, s); at.updateMatrix(); crown.setMatrixAt(i, at.matrix); trunk.setMatrixAt(i, at.matrix); crown.setColorAt(i, col.setHSL(hue[0] + ((r * 7) % 1) * hue[1], hue[2], hue[3])); });
-  for (const m of [crown, trunk]) { m.castShadow = m.receiveShadow = true; scene.add(m); }
+  const { crown: geo, wood, mat, shade, bark } = shared.made ??= treeParts(rnd), at = new THREE.Object3D(), col = new THREE.Color(), crown = new THREE.InstancedMesh(geo, mat, trees.length), trunk = new THREE.InstancedMesh(wood, bark, trees.length);
+  trees.forEach(([x, z, s, r], i) => { const w = s * (.94 + ((r * 11) % 1) * .16); at.position.set(x, ground(x, z), z); at.rotation.set(0, r, 0); at.scale.set(w, s * (1.06 + ((r * 5) % 1) * .16), w); at.updateMatrix(); crown.setMatrixAt(i, at.matrix); trunk.setMatrixAt(i, at.matrix); crown.setColorAt(i, col.setHSL(hue[0] + ((r * 7) % 1) * hue[1], hue[2], hue[3])); });
+  crown.customDepthMaterial = shade; for (const m of [crown, trunk]) { m.castShadow = m.receiveShadow = true; scene.add(m); }
 }
-// The crown and trunk all trees of one map share.
+// The crown and trunk all trees of one map share: limbs that fork from the trunk, each ending in a cloud of leafy twigs.
 function treeParts(rnd) {
-  // Crowns are cards of leaves around a few clumps, shaded as if each clump were round.
-  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
-  for (let i = 0; i < 230; i++) { const a = rnd() * 6.28, r = Math.sqrt(rnd()) * 50, v = 120 + rnd() * 110 | 0; g.save(); g.translate(64 + Math.cos(a) * r, 64 + Math.sin(a) * r); g.rotate(rnd() * 6.28); g.fillStyle = `rgb(${v},${v},${v * .8 | 0})`; g.beginPath(); g.ellipse(0, 0, 5.6, 2.9, 0, 0, 7); g.fill(); g.restore(); }
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-  const p = [], n = [], uv = [], idx = [], clumps = [[0, 4.6, 0, 1.65], [1.05, 4.0, .5, 1.15], [-.95, 4.1, .7, 1.2], [.2, 3.9, -1.1, 1.2], [-.3, 5.7, -.1, 1.1]], v = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3();
-  for (const [cx, cy, cz, r] of clumps) for (let k = 0; k < 13; k++) {
-    v.set(rnd() - .5, rnd() - .5, rnd() - .5).normalize(); const d = r * (.55 + rnd() * .4), s = .76 + rnd() * .34, o = p.length / 3;
-    a.set(rnd() - .5, rnd() - .5, rnd() - .5).cross(v).normalize(); b.crossVectors(v, a).lerp(v, (rnd() - .5) * .9).normalize();
-    for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { p.push(cx + v.x * d + (a.x * i + b.x * j) * s, cy + v.y * d + (a.y * i + b.y * j) * s, cz + v.z * d + (a.z * i + b.z * j) * s); n.push(v.x, v.y * .8 + .25, v.z); uv.push((i + 1) / 2, (j + 1) / 2); }
-    idx.push(o, o + 1, o + 2, o, o + 2, o + 3);
-  }
-  const leaf = new THREE.BufferGeometry(); leaf.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); leaf.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3)); leaf.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); leaf.setIndex(idx);
-  const mat = new THREE.MeshStandardMaterial({ map: t, alphaTest: .4, roughness: .8, side: THREE.DoubleSide });
-  mat.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);'); };   // same shading on both sides of a leaf card
-  const wood = new Pile();
-  wood.at(new THREE.CylinderGeometry(.085, .15, 3.2, 7, 1, true), 0, 1.6, 0, [1, 1, 1]); for (let k = 0; k < 4; k++) wood.add(new THREE.CylinderGeometry(.025, .065, 1.9, 4, 1, true).translate(0, .95, 0), new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(.62, k * 1.57 + .4, 0, 'YXZ')).setPosition(0, 2.8, 0), [1, 1, 1]);
-  return { leaf, mat, trunkGeo: wood.geometry(), bark: new THREE.MeshStandardMaterial({ color: 0x3a2b20, roughness: 1 }) };
+  const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), G = new Greenery(), wood = new Pile(), Y = V(0, 1, 0), centre = V(0, 4.5, 0), dir = V(), foot = V(), white = [1, 1, 1];
+  wood.at(new THREE.CylinderGeometry(.075, .16, 4.2, 8, 1, true), 0, 2.1, 0, white);
+  const clouds = [[0, 5.75, 0, .95], [0, 4.7, 0, 1]]; for (let k = 0; k < 9; k++) { const a = k * 2.4 + rnd() * .6, low = k % 3 === 0; clouds.push([Math.cos(a) * (low ? 1.35 : 1.15), (low ? 3.65 : k % 3 === 1 ? 4.35 : 5) + rnd() * .3, Math.sin(a) * (low ? 1.35 : 1.15), .78 + rnd() * .3]); }
+  clouds.forEach(([x, y, z, r], c) => {
+    if (c > 1) { const from = V(0, 2.4 + (y - 3.6) * .8, 0), to = V(x, y, z).sub(from), l = to.length(); wood.add(new THREE.CylinderGeometry(.015, .055, l, 4, 1, true).translate(0, l / 2, 0), new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion().setFromUnitVectors(Y, to.normalize())).setPosition(from), white); }
+    for (let k = 0; k < 11; k++) {
+      dir.set(rnd() - .5, (rnd() - .38) * .9, rnd() - .5).normalize().addScaledVector(foot.set(x, (y - 4.4) * .8, z).normalize(), .7).normalize(); foot.set(x, y, z).addScaledVector(dir, r * (rnd() * .7 - .3));
+      const out = Math.min(1, Math.hypot(foot.x + dir.x * .8, foot.y + dir.y * .8 - 4.4, foot.z + dir.z * .8) / 2.2), l = (.42 + .58 * out) * (.82 + .1 * (y - 3.6)), s = r * (.95 + rnd() * .45); G.twig(foot, dir, s, s, rnd() * 3.14, k % 4, centre, [l, l, l * .92], { fold: k % 3 ? 0 : .35, flex: 1, lift: .25 });
+    }
+  });
+  return { crown: G.geometry(), wood: wood.geometry(), ...leafMaterial(leafTwigs(), 6.5, .25), bark: windy(new THREE.MeshStandardMaterial({ color: 0x43352a, roughness: 1 }), 6.5) };
 }
 
 export function buildParked(scene, cars, groundY = cityGround) {
