@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>E46 Compact city drift</title>
-<meta name="claude:search" content="A 3D car drifting game in the browser. The player slides a blue E46 Compact or a black Ford Tourneo Connect with Rocket Bean ads. Seven maps: a city at sunset, a snowy forest loop, a track on a frozen lake, a race track, the long Rocket Bean Ring, Raganas katls, a hilly track with a jump ramp, and the Jump park, where the car flies over parked vans. Each map has its own light, from midday to northern lights. Free driving, lap runs with medals, 90-second drift runs with points, a ghost of the best lap, a racing line, and drift laps with a points total, races for up to four players online. Keyboard, touch or game controller, handling and graphics settings. Similar to an arcade drift or street racing game.">
+<meta name="claude:search" content="A 3D car drifting game in the browser. The player slides a blue E46 Compact or a black Ford Tourneo Connect with Rocket Bean ads. Seven maps: a city at sunset, a snowy forest loop, a track on a frozen lake, a race track, the long Rocket Bean Ring, Raganas katls, a hilly track with a jump ramp, and the Jump park, where the car flies over parked vans. The city has six marked places with drift tasks, records and stars. Each map has its own light, from midday to northern lights. Free driving, lap runs with medals, 90-second drift runs with points, a ghost of the best lap, a racing line, and drift laps with a points total, races for up to four players online. Keyboard, touch or game controller, handling and graphics settings. Similar to an arcade drift or street racing game.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link href="https://fonts.googleapis.com/css2?family=Saira:ital,wdth,wght@0,75..100,400..800;1,75..100,700..800&display=swap" rel="stylesheet">
 <style>
@@ -43,6 +43,8 @@ kbd{font:600 14px/1 Saira,system-ui,sans-serif;padding:3px 7px;border-radius:4px
 #hud{transition:opacity .2s}.hold #legend{visibility:hidden}body[data-screen=pause] #hud,body[data-screen=result] #hud{opacity:0;pointer-events:none}
 #lap,#run{position:fixed;left:calc(24px + var(--l));top:calc(16px + var(--t));text-shadow:0 2px 10px #0008}#lap span,#run span{display:block}#lap-time,#run-main{font-size:40px;line-height:1;font-weight:800;font-stretch:80%;font-variant-numeric:tabular-nums}#run-side{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
 #lap-gain{font-size:22px;font-weight:700;color:#7ff0a4;font-variant-numeric:tabular-nums}#lap-gain:empty{display:none}#lap-gain.slow{color:#ffa08c}
+#spot{position:fixed;left:calc(24px + var(--l));top:calc(92px + var(--t));width:270px;padding:10px 14px;border-radius:8px;background:#0d5f5ce0;display:grid;grid-template-columns:1fr auto;gap:2px 10px}#spot b{font-size:18px}#spot i,#spot-list i{font-style:normal;color:#ffcf3f;letter-spacing:1px}#spot span{grid-column:1/3;font-weight:700;font-variant-numeric:tabular-nums}#spot small{grid-column:1/3;font-size:14px;font-variant-numeric:tabular-nums}
+#spot-list{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:10px}#spot-list li{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding-bottom:10px;border-bottom:1px solid #fff6ee26}#spot-list :is(span,small){grid-column:1/3;font-size:14px}#spot-list small{color:var(--soft)}
 #top{position:fixed;top:calc(14px + var(--t));right:calc(14px + var(--r));display:flex;gap:8px}
 #dash{position:fixed;right:calc(22px + var(--r));bottom:calc(16px + var(--b));width:216px;height:176px;text-shadow:0 2px 10px #0009}
 #dash svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;fill:none}
@@ -81,6 +83,7 @@ body{position:fixed;inset:0;-webkit-touch-callout:none}.screen,.side{touch-actio
 #steer{position:fixed;left:var(--l);bottom:0;width:250px;height:calc(150px + var(--b));touch-action:none}#steer::before{content:"";position:absolute;left:20px;right:20px;bottom:calc(26px + var(--b));height:64px;border-radius:32px;background:linear-gradient(90deg,transparent calc(50% - 1px),#fff6ee80 0 calc(50% + 1px),transparent 0),#2a1f33b8}#steer i{position:absolute;left:50%;bottom:calc(30px + var(--b));width:56px;height:56px;margin-left:-28px;border-radius:50%;background:var(--ink);box-shadow:0 2px 10px #0008}#steer.down i{background:#ffc9a8}#pads [data-pad=gas]{right:calc(18px + var(--r));background:#ff5a3cd9;color:#22121a}#pads [data-pad=brake]{right:calc(112px + var(--r))}#pads [data-pad=hand]{right:calc(65px + var(--r));bottom:calc(106px + var(--b));font-size:14px}#pads [data-pad=clutch]{right:calc(159px + var(--r));bottom:calc(106px + var(--b));font-size:14px}
 #map{inset:calc(12px + var(--t)) auto auto calc(16px + var(--l));width:92px;height:92px}#lap,#run{top:calc(14px + var(--t));left:calc(120px + var(--l))}#lap-time,#run-main{font-size:26px}#run-side,#lap-gain{font-size:16px}#lap-best{font-size:14px;max-width:150px}
 #top{top:calc(12px + var(--t));right:calc(14px + var(--r))}
+#spot{left:calc(16px + var(--l));top:calc(112px + var(--t));width:236px;padding:6px 10px;font-size:14px;line-height:1.25}#spot b{font-size:15px}#spot small{font-size:12px}
 #dash{right:auto;left:50%;margin-left:-108px;bottom:calc(4px + var(--b));transform:scale(.62);transform-origin:50% 100%}#points{font-size:44px}#times{font-size:24px}#drift{top:7%}#note{bottom:35%}#legend{bottom:auto;top:calc(100px + var(--t));font-size:14px}#legend span{padding:4px 12px}#race{left:auto;right:calc(190px + var(--r));font-size:18px;top:calc(22px + var(--t))}#count{font-size:100px}}
 @media(pointer:coarse) and (orientation:portrait){:root{--l:env(safe-area-inset-top,0px);--r:env(safe-area-inset-bottom,0px);--t:env(safe-area-inset-right,0px);--b:env(safe-area-inset-left,0px)}
 body{inset:0 auto auto 100%;width:100vh;width:100dvh;height:100vw;transform:rotate(90deg);transform-origin:0 0}}
@@ -92,6 +95,7 @@ body{inset:0 auto auto 100%;width:100vh;width:100dvh;height:100vw;transform:rota
 <div id="hud" hidden>
   <div id="lap" hidden><span id="lap-time">0:00.00</span><span id="lap-gain"></span><span id="lap-best"></span></div>
   <div id="run" hidden><span id="run-main"></span><span id="run-side"></span></div>
+  <div id="spot" hidden><b id="spot-name"></b><i id="spot-stars"></i><span id="spot-now"></span><small id="spot-next"></small></div>
   <div id="legend" hidden><span data-do="gas" style="--c:#22c55e">Gas</span><span data-do="ease" style="--c:#ffc31f">Ease off</span><span data-do="brake" style="--c:#ff3626">Brake</span></div>
   <div id="drift"><span id="points">0</span><span id="times"></span><span id="angle"></span><span id="grace"><i></i></span></div>
   <div id="dash"><svg viewBox="0 0 216 176" aria-hidden="true"><path class="track" pathLength="100"/><path class="red" pathLength="100"/><path id="rev" pathLength="100"/><path class="ticks"/></svg><span id="gear">1</span><span id="kmh">0</span><span id="unit">km/h</span></div>
@@ -106,7 +110,7 @@ body{inset:0 auto auto 100%;width:100vh;width:100dvh;height:100vw;transform:rota
   <div id="cars" class="pick" role="group" aria-label="Car"></div>
   <div id="maps" class="pick" role="group" aria-label="Map"></div>
   <div id="modes" class="pick" role="group" aria-label="Mode"></div>
-  <div id="aim"><p id="about"></p><div id="rounds" class="pick" role="group" aria-label="Number of laps" hidden></div></div>
+  <div id="aim"><p id="about"></p><button id="spots-btn" data-open="spots" hidden>City places and stars</button><div id="rounds" class="pick" role="group" aria-label="Number of laps" hidden></div></div>
   <div class="row"><button id="go" class="fire">Drive</button><button id="two">Play online</button><button data-open="help">How to drive</button><button data-open="tune">Settings</button></div>
   <p id="loading" role="status">Loading the car…</p>
   <p id="brief"><kbd>W A S D</kbd> or <kbd>arrows</kbd> drive, <kbd>Space</kbd> handbrake, <kbd>Shift</kbd> clutch</p>
@@ -114,7 +118,7 @@ body{inset:0 auto auto 100%;width:100vh;width:100dvh;height:100vw;transform:rota
 </div></section>
 <section id="pause" class="screen" aria-label="Pause" hidden><div class="panel">
   <h2 id="pause-title">Paused</h2>
-  <button id="resume" class="fire">Continue</button><button id="again-p">Start over</button><button id="to-menu">Change car, map or mode</button><button id="duo-btn" aria-controls="duo">Play online</button><button data-open="help">How to drive</button><button id="tune-btn" data-open="tune" aria-controls="tune">Settings</button>
+  <button id="resume" class="fire">Continue</button><button id="again-p">Start over</button><button id="spots-p" data-open="spots" hidden>City places</button><button id="to-menu">Change car, map or mode</button><button id="duo-btn" aria-controls="duo">Play online</button><button data-open="help">How to drive</button><button id="tune-btn" data-open="tune" aria-controls="tune">Settings</button>
 </div></section>
 <section id="result" class="screen" aria-label="Result" hidden><div class="panel">
   <h2 id="res-title"></h2><div id="award"><span class="medal" id="res-medal"></span><span id="big"></span></div>
@@ -129,10 +133,12 @@ body{inset:0 auto auto 100%;width:100vh;width:100dvh;height:100vw;transform:rota
   <h3>Graphics</h3><div id="words"></div></aside>
 <aside id="duo" class="side" aria-label="Play online" hidden><header><h2>Play online</h2><button data-close>Close</button></header>
   <p>Up to four players. Everyone opens this same link on their own phone or computer, signs in, and presses Join.</p><p id="duo-state" role="status"></p><div class="row"><button id="duo-join">Join</button><button id="duo-race" hidden>Start race, 3 laps</button><button id="duo-go" hidden></button></div></aside>
+<aside id="spots" class="side" aria-label="City places" hidden><header><h2>City places</h2><button data-close>Close</button></header><p>Teal signs on the road mark them, and stars show them on the map. Drive in and the task starts.</p><p id="spot-total"></p><ul id="spot-list"></ul></aside>
 <aside id="news" class="side" aria-label="What changed" hidden><header><h2>What changed</h2><button data-close>Close</button></header><div id="news-list"></div></aside>
 <aside id="help" class="side" aria-label="How to drive" hidden><header><h2>How to drive</h2><button data-close>Close</button></header>
   <h3>Start a slide</h3><p>Build speed, steer in and pull the handbrake for a moment. Then stay on the gas and steer into the slide to hold it.</p><p>Or kick the clutch: hold it with the gas down, and let go.</p><p>The E46 pushes with its back wheels, so gas holds the slide. The Tourneo pulls with its front wheels: slide it with the handbrake, and gas straightens it out.</p>
   <h3>Points</h3><p>A bigger angle at a higher speed earns points faster. Keep sliding, or start the next slide before the bar runs out, and the multiplier grows up to ×5. Hit something hard and the slide is lost.</p>
+  <h3>City places</h3><p>Six places in the city have a task of their own: teal signs on the road mark them. Drive in, do the task, and earn up to three stars in each.</p>
   <h3>Drift laps</h3><p>Choose 3, 5 or 10 laps. Every slide counts for the lap it ends in, and the total is added up at the finish.</p>
   <h3>Lap times</h3><p>On every map but the city, follow the colored line on the road: green for gas, yellow to ease off, red to brake.</p>
   <div class="touch"><h3>On a phone</h3><p>Slide your left thumb sideways to steer: a little for a little, all the way for full lock. Let go and the wheels straighten.</p></div>

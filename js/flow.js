@@ -1,6 +1,7 @@
 // How a session goes: choose a car, a map and a mode, drive, see how it went, go again. Also counts the points for sliding.
 import INFO from './maps-info.js';
 import { NEWS } from './news.js';
+import { createSpots } from './city-spots.js';
 
 const $ = id => document.getElementById(id), clamp = (x, a, b) => Math.min(b, Math.max(a, x)), num = n => Math.round(n).toLocaleString('en-US').replace(/,/g, ' ');
 const MEDALS = ['', 'bronze', 'silver', 'gold'], RUN = 90;
@@ -8,7 +9,7 @@ const MEDALS = ['', 'bronze', 'silver', 'gold'], RUN = 90;
 const LOOKS = { city: ['#4b3a68', '#e08a5c', '#3a2b3f'], forest: ['#4a78bd', '#c6d8ee', '#8fa6c4'], lake: ['#0c1b3c', '#1f9d7c', '#23386b'], circuit: ['#3f7fd0', '#a9cdf0', '#5b7a45'], ring: ['#7a4a72', '#ffab5e', '#5a4a2c'], cauldron: ['#7d93a3', '#e3d6b4', '#5f7156'], jumps: ['#1d2a66', '#e0705f', '#3a3350'] };
 const CITY = { path: 'M38 8H112M38 24H112M38 40H112M44 3V45M64 3V45M86 3V45M106 3V45', start: '' };
 const MODES = {
-  free: { name: 'Free drive', about: () => 'No clock and no end. Slide, explore, learn the map.' },
+  free: { name: 'Free drive', about: id => id === 'city' ? 'No clock and no end. Six marked places have tasks with stars.' : 'No clock and no end. Slide, explore, learn the map.' },
   laps: { name: 'Lap run', about: (id, F) => id === 'city' ? 'The city has no lap. Choose another map for a lap run.' : `${F.laps(id)} laps, and your best one counts. Gold: ${F.clock(F.targets(id)[2])} or faster.` },
   drift: { name: 'Drift run', about: (id, F) => `${RUN} seconds to slide for points. Gold: ${num(F.prizes(id)[2])}.` },
   driftlaps: { name: 'Drift laps', about: (id, F) => id === 'city' ? 'The city has no lap. Choose another map for drift laps.' : `${F.rounds} laps to slide for points, added up at the finish. Gold: ${num(F.prizes(id, 'driftlaps')[2])}.` },
@@ -33,8 +34,8 @@ export function createFlow(game) {
   const medalFor = (id, m, v) => v === null ? 0 : m === 'laps' ? F.targets(id).filter(t => v <= t).length : F.prizes(id, m).filter(p => v >= p).length;
 
   // ---------- Screens ----------
-  const SIDES = ['tune', 'duo', 'help', 'news'];
-  function side(id) { for (const s of SIDES) $(s).hidden = s !== id; if (id === 'duo') game.together().show(); if (id) $(id).querySelector('[data-close]').focus({ preventScroll: true }); }
+  const SIDES = ['tune', 'duo', 'help', 'news', 'spots'];
+  function side(id) { for (const s of SIDES) $(s).hidden = s !== id; if (id === 'duo') game.together().show(); if (id === 'spots') spotList(); if (id) $(id).querySelector('[data-close]').focus({ preventScroll: true }); }
   const openSide = () => SIDES.find(s => !$(s).hidden) ?? null;
   function show(name) {
     screen = name; document.body.dataset.screen = name; for (const s of ['menu', 'pause', 'result']) $(s).hidden = s !== name; $('hud').hidden = name === 'menu'; side(null);
@@ -45,14 +46,24 @@ export function createFlow(game) {
   $('cars').innerHTML = Object.entries(game.cars).map(([id, c]) => `<button data-car="${id}">${c.name}</button>`).join('');
   $('modes').innerHTML = Object.entries(MODES).map(([id, m]) => `<button data-mode="${id}">${m.name}</button>`).join('');
   $('maps').innerHTML = Object.entries(game.maps).map(([id, m]) => { const o = INFO[id] ?? CITY, [a, b, c] = LOOKS[id], w = INFO[id] ? 5 : 4; return `<button data-map="${id}" style="--sky1:${a};--sky2:${b};--land:${c}"><svg viewBox="0 0 120 72" aria-hidden="true"><path d="${o.path}" stroke="#1c1424" stroke-width="${w + 4}"/><path d="${o.path}" stroke="#fff6ee" stroke-width="${w}"/><path d="${o.start}" stroke="#ff5a3c" stroke-width="4"/></svg><span>${m.name}</span><small></small></button>`; }).join('');
+  // The places in the city, each with a record for each car.
+  const starred = n => '★'.repeat(n) + '☆'.repeat(3 - n), inCity = () => game.mapId === 'city';
+  const spots = createSpots({
+    ease: () => game.carId === 'e46' ? 1 : .45,          // the front-wheel-drive van slides less
+    read: () => store('drift-spots' + (game.carId === 'e46' ? '' : `-${game.carId}`)), write: v => store('drift-spots' + (game.carId === 'e46' ? '' : `-${game.carId}`), v),
+    tell(s, best, v, n) { $('spot').hidden = !s; if (!s) return; put('spot-name', s.name); put('spot-stars', starred(n)); const next = s.stars[n]; put('spot-now', v > 0 ? s.say(v) : s.task); put('spot-next', `${best === undefined ? '' : `Record ${s.say(best)}. `}${next === undefined ? '' : `${'★'.repeat(n + 1)} at ${s.say(next)}`}`); },
+    done(s, v, n, record) { game.note(`${s.name}: ${s.say(v)}${n ? ` ${'★'.repeat(n)}` : ''}${record ? '. New record' : ''}`, 3500); if (record) game.sound()?.lap(n === 3); },
+  });
+  function spotList() { $('spot-list').replaceChildren(...spots.list.map(s => { const li = document.createElement('li'); for (const [tag, t] of [['b', s.name], ['i', starred(s.got)], ['span', s.task], ['small', `${s.best === undefined ? 'No record yet' : `Record ${s.say(s.best)}`}. Stars at ${s.stars.map(s.say).join(', ')}`]]) { const e = document.createElement(tag); e.textContent = t; if (tag === 'i') e.setAttribute('aria-label', `${s.got} of 3 stars`); li.append(e); } return li; })); $('spot-total').textContent = `${spots.total} of ${spots.list.length * 3} stars with the ${game.cars[game.carId].name}.`; }
   function cards() {
+    spots.load(); $('spots-btn').hidden = !inCity();
     $('go').disabled = byLap(mode) && game.mapId === 'city'; $('rounds').hidden = mode !== 'driftlaps'; for (const b of $('rounds').children) b.setAttribute('aria-pressed', String(+b.dataset.n === rounds));
     for (const b of document.querySelectorAll('[data-car]')) b.setAttribute('aria-pressed', String(b.dataset.car === game.carId));
     for (const b of document.querySelectorAll('[data-mode]')) b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
     for (const b of document.querySelectorAll('[data-map]')) {
       const id = b.dataset.map, t = b.lastElementChild; b.setAttribute('aria-pressed', String(id === game.mapId)); t.textContent = '';
       const m = id === 'city' ? 'drift' : sliding(mode) ? mode : 'laps', v = m === 'laps' ? bestLap(id) : bestRun(id, m), got = medalFor(id, m, v); if (got) { const d = document.createElement('span'); d.className = 'medal'; d.dataset.m = got; d.title = MEDALS[got]; t.append(d); }
-      t.append(v === null ? INFO[id] ? `${INFO[id].km.toFixed(1)} km` : 'Open' : m === 'laps' ? game.clock(v) : num(v));
+      t.append(v === null ? INFO[id] ? `${INFO[id].km.toFixed(1)} km` : `★ ${spots.total}/${spots.list.length * 3}` : m === 'laps' ? game.clock(v) : num(v));
     }
     if (game.mapId) $('about').textContent = MODES[mode].about(game.mapId, F);
   }
@@ -67,11 +78,11 @@ export function createFlow(game) {
   // `hold` counts 3, 2, 1 with the car on the line. Free driving starts at once.
   function begin() {
     if (!game.mapId || game.busy) { wantGo = true; return; } wantGo = false; if (byLap(mode) && game.mapId === 'city') return;
-    const hold = mode === 'free' ? 0 : 3; round = { mode, hold, told: 9, laps: [], left: RUN, over: false, was: mode === 'laps' ? bestLap(game.mapId) : bestRun(game.mapId, mode), rounds, mark: 0, last: false, time: 0, top: 0, clean: true }; clearSlide(); total = 0; document.body.classList.toggle('hold', hold > 0);
+    const hold = mode === 'free' ? 0 : 3; round = { mode, hold, told: 9, laps: [], left: RUN, over: false, was: mode === 'laps' ? bestLap(game.mapId) : bestRun(game.mapId, mode), rounds, mark: 0, last: false, time: 0, top: 0, clean: true }; clearSlide(); total = 0; spots.load(); $('spots-p').hidden = !inCity(); document.body.classList.toggle('hold', hold > 0);
     show('drive'); game.begin(); $('run').hidden = !(sliding(mode) || mode === 'free' && game.mapId === 'city'); $('lap').hidden = !$('run').hidden || game.mapId === 'city'; $('count').hidden = true; $('race').hidden = true; tell();
   }
   function drive() { if (screen === 'menu') { mode = 'free'; begin(); } else show('drive'); }       // straight to driving, also for two players
-  function menu() { round = null; clearSlide(); $('count').hidden = $('race').hidden = true; game.leave(); show('menu'); }
+  function menu() { round = null; clearSlide(); spots.leave(); $('count').hidden = $('race').hidden = true; game.leave(); show('menu'); }
   function pause() { if (screen === 'drive' && !round?.over) { $('pause-title').textContent = game.together().state === 'on' ? 'Menu' : 'Paused'; $('again-p').hidden = !!game.together().racing; show('pause'); } else if (screen === 'pause') show('drive'); }
   async function next() { const ids = Object.keys(game.maps).filter(id => !byLap(mode) || id !== 'city'), to = ids[(ids.indexOf(game.mapId) + 1) % ids.length]; await game.useMap(to); begin(); }
   function finish(title, big, medal, words, facts) {
@@ -119,7 +130,7 @@ export function createFlow(game) {
     game.note(`Jump: ${far} m in ${seconds.toFixed(1)} s${counts ? `, +${num(counts * times)}` : ''}${record && Number.isFinite(was) ? '. Your longest here' : ''}`, 2600); return record;
   }
   // Called when the car hits something; metres a second.
-  function crash(v) { if (points * times < 60 || v < 3.2) return; lost = 1.1; points *= times; times = 1; held = grace = 0; $('drift').className = 'on lost'; put('points', num(points)); put('angle', 'Crashed'); points = 0; }
+  function crash(v) { if (v > 3.2) spots.crash(); if (points * times < 60 || v < 3.2) return; lost = 1.1; points *= times; times = 1; held = grace = 0; $('drift').className = 'on lost'; put('points', num(points)); put('angle', 'Crashed'); points = 0; }
   function slide(dt, { angle, speed, ground, air }) {
     if (lost > 0) { lost -= dt; if (lost <= 0) clearSlide(); return; }
     const on = ground && angle >= 12 && speed > 5;
@@ -135,7 +146,7 @@ export function createFlow(game) {
     if (round.hold > -1 && round.mode !== 'free') {
       const n = Math.ceil(round.hold); if (n !== round.told) { round.told = n; if (n >= 0) { $('count').hidden = false; $('count').textContent = n > 0 ? n : 'Go!'; game.sound()?.lap(n === 0); } } round.hold -= dt; document.body.classList.toggle('hold', waiting()); if (round.hold <= -1) $('count').hidden = true;
     }
-    if (round.hold > 0) return; if (!T.racing) slide(dt, now);
+    if (round.hold > 0) return; if (!T.racing) { slide(dt, now); if (inCity()) spots.update(dt, now.car, now.angle, now.ground && now.angle >= 12 && now.speed > 5); }
     if (round.mode === 'driftlaps') { round.time += round.last ? 0 : dt; if (round.last) { round.left -= dt; if (points === 0 || round.left < -8) return endDrift(); } tell(); }
     else if (round.mode === 'drift') { round.left -= dt; if (round.left <= 0 && (points === 0 || round.left < -8)) return endDrift(); if (round.left <= 0) put('run-side', 'Last slide'); else tell(); } else tell();
   }
@@ -155,7 +166,7 @@ export function createFlow(game) {
     label(fresh); b.addEventListener('click', () => { side('news'); store('drift-news', NEWS[0].id); label(false); }); if (!fresh) store('drift-news', NEWS[0].id); }
 
   return {
-    modes: Object.keys(MODES), begin, drive, menu, pause, lap, crash, jump, update, cards, side, refocus, get screen() { return screen; }, get mode() { return mode; }, setMode, get round() { return round; }, get total() { return total; }, get openSide() { return openSide(); },
+    modes: Object.keys(MODES), spots, begin, drive, menu, pause, lap, crash, jump, update, cards, side, refocus, get screen() { return screen; }, get mode() { return mode; }, setMode, get round() { return round; }, get total() { return total; }, get openSide() { return openSide(); },
     get held() { return waiting(); }, get over() { return screen === 'result'; },
     // The map is ready; Drive may have been pressed while it was loading.
     ready() { cards(); if (wantGo) begin(); },

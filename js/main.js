@@ -4,6 +4,7 @@ import { createSky, MOOD_OF } from './sky.js';
 import { createGroundMaterial, createPavementMaterial, puddleAt } from './surfaces.js';
 import { createSmoke, createSkids } from './effects.js';
 import { buildCity, SPAWN } from './city.js';
+import { groundY as groundAt } from './city-plan.js';
 import { createLaps, clockText } from './laps.js';
 import { gridPlace, startGrid } from './start-grid.js';
 import { createRacingLine } from './racing-line.js';
@@ -38,14 +39,14 @@ function takeCar(id) {
 let sound = null;
 function voiceOf() { sound?.engine(...CARS[carId].voice); }
 takeCar(carId);
-try { sound = createSound({ onPop: p => flames.pop(p) }); } catch (e) { console.warn('No sound:', e); }
+try { sound = createSound({ onPop: p => { flames.pop(p); flow.spots.pop(); } }); } catch (e) { console.warn('No sound:', e); }
 voiceOf();
 
 // ---------- Maps: built when first chosen, then kept ----------
 const circuit = async (group, id) => { const [{ circuitBuilder }, plan] = await Promise.all([import('./circuit.js'), import(`./${id}-plan.js`)]); return circuitBuilder(plan.default)(group); };
 const winter = async (group, id) => { const [{ winterBuilder }, plan] = await Promise.all([import('./forest.js'), import(`./${id}-plan.js`)]); return winterBuilder(plan)(group, renderer); };
 const MAPS = {
-  city: { name: 'City', build: group => ({ ...buildCity(group, { groundMaterial: createGroundMaterial(), pavementMaterial: createPavementMaterial() }), spawn: SPAWN, gridWidth: -7 }) },
+  city: { name: 'City', build: async group => (group.add((await import('./city-spots.js')).paintSpots(groundAt)), { ...buildCity(group, { groundMaterial: createGroundMaterial(), pavementMaterial: createPavementMaterial() }), spawn: SPAWN, gridWidth: -7 }) },
   forest: { name: 'Winter forest', build: group => winter(group, 'forest') },
   lake: { name: 'Frozen lake', build: group => winter(group, 'lake') },
   circuit: { name: 'Race track', build: group => circuit(group, 'circuit') },
@@ -279,7 +280,7 @@ function moveCones(dt) {
       if (speed > 0.3) {
         const side = Math.sign(l) || 1;
         k.vx = px * 1.15 + c * side * speed * 0.25; k.vz = pz * 1.15 - s * side * speed * 0.25;
-        k.vy = Math.min(4.5, speed * 0.3); k.yaw = Math.atan2(k.vx, k.vz); if (!k.hit) sound?.cone(Math.min(1, speed / 14)); k.hit = true;
+        k.vy = Math.min(4.5, speed * 0.3); k.yaw = Math.atan2(k.vx, k.vz); if (!k.hit) { sound?.cone(Math.min(1, speed / 14)); flow.spots.cone(); } k.hit = true;
       }
     }
     if (!k.hit) continue;
@@ -463,7 +464,7 @@ function draw(dt, input) {
   text('kmh', String(Math.round(speed * 3.6)));
   text('gear', input.clutch ? 'N' : car.reversing ? 'R' : String(car.gear + 1));
   const turning = Math.min(1, car.rpm / 7000).toFixed(3); if (shown.rev !== turning) { shown.rev = turning; $('rev').style.strokeDashoffset = 100 - turning * 100; $('rev').classList.toggle('hot', car.rpm > 6100); }
-  if (started && dt > 0) flow.update(dt, { angle: Math.abs(car.slipAngle) * DEG, speed: car.u > 0 ? speed : 0, air: !!city.hills && air.up > .06, ground: air.up < .06 && (city.dry ? off < .5 : !city.snow || deep < .5) });
+  if (started && dt > 0) flow.update(dt, { car, angle: Math.abs(car.slipAngle) * DEG, speed: car.u > 0 ? speed : 0, air: !!city.hills && air.up > .06, ground: air.up < .06 && (city.dry ? off < .5 : !city.snow || deep < .5) });
   if (started) drawMap();
   city.update?.(dt, car.x, car.z); if (line) {
     line.update(car.x, car.z, speed); const over = speed - line.where(line.at + 2 + speed * .3).v, now = over > 1.8 ? 'brake' : over > -.6 ? 'ease' : 'gas';   // a moment ahead, so there is time to react
