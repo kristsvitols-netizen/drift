@@ -36,8 +36,11 @@ function sample(u, v, k) {
 const wetness = (x, z) => sample(x / 83, z / 83, 0) * 0.6 + sample(x / 29, z / 29, 1) * 0.4;
 // Puddles cover about 9% of the ground, damp patches about a third.
 const levels = Float32Array.from({ length: 20000 }, () => wetness(rnd() * 900, rnd() * 900)).sort();
+const S_LEVEL = new THREE.Vector2();
 const PUDDLE = levels[Math.floor(levels.length * 0.91)], DAMP = levels[Math.floor(levels.length * 0.62)];
 const smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+// How much of the open ground lies under water: the start screen is wetter than the maps.
+export function setWet(home) { S_LEVEL.set(home ? levels[Math.floor(levels.length * .70)] : PUDDLE, home ? levels[Math.floor(levels.length * .35)] : DAMP); }
 export function puddleAt(x, z) { return smooth(PUDDLE - 0.004, PUDDLE + 0.018, wetness(x, z)); }
 
 // ---------- Height pictures turned into normal maps ----------
@@ -80,7 +83,7 @@ function cracks() {                          // broken cell edges, tile 16 m
 
 export const surfaceUniforms = {
   noiseTex: { value: noiseTex }, stoneTex: { value: aggregate() }, crackTex: { value: cracks() },
-  puddleLevel: { value: new THREE.Vector2(PUDDLE, DAMP) },
+  puddleLevel: { value: S_LEVEL.set(PUDDLE, DAMP) },
   wNoise: { value: 1 }, wNormal: { value: 1 }, wRough: { value: 1 }, wContact: { value: 1 }, wMirror: { value: 1 },
   mirrorTex: { value: null }, mirrorMatrix: { value: new THREE.Matrix4() },
   carPose: { value: new THREE.Vector4(0, -999, 0, 1) },                       // x, z, sin, cos of the heading
