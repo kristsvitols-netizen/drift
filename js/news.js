@@ -1,7 +1,8 @@
 // What changed, newest first. Add an entry with every update: the start screen shows the first one's date,
 // and lights up for players who have not seen it yet.
 export const NEWS = [
-  { id: 20, date: '30 December 2026', items: ['New start screen: a slanted bar with arrows for the car, game type and laps, the maps in a roll, and the rest of the picture is the car', 'Lap runs can be 3, 5 or 10 laps'] },
+  { id: 21, date: '30 December 2026', items: ['New start screen: a slanted bar with arrows for the car, game type and laps, the maps in a roll, and the rest of the picture is the car', 'Lap runs can be 3, 5 or 10 laps'] },
+  { id: 20, date: '30 December 2026', items: ['New map: Derby arena. Smash stacks of Rocket Bean cardboard boxes and ram three other cars. Boxes burst into flaps and coffee beans, stacks topple, and new ones drop in when few are left', 'New there: Smash run. 90 seconds for points, with a multiplier for keeping a streak going, and its own records'] },
   { id: 19, date: '30 December 2026', items: ['RX Supercar: new four-wheel drive. It turns in with the gas on instead of running wide, and the handbrake starts a slide that gas pulls straight'] },
   { id: 18, date: '30 December 2026', items: ['Biķernieki RX rebuilt after the World RX map: the chicane after the finish line, the start behind the last corner, the biggest jump on the gravel, and the joker lap beside the usual way up to corner 12. Laps on the old version no longer count'] },
   { id: 17, date: '30 December 2026', items: ['New map: Biķernieki RX. The 1.3 km rallycross lap in Riga: asphalt, gravel between the pines, a big jump and the joker lap beside it. In a lap run, take the joker once', 'New car: RX Supercar. 600 horsepower and four driven wheels, made for asphalt and gravel'] },
