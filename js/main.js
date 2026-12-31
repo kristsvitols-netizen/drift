@@ -507,14 +507,27 @@ try { seat = localStorage.getItem('drift-view') === 'inside'; } catch { /* stora
 function swapView() { seat = !seat; note(seat ? "Driver's view" : 'View from behind'); try { localStorage.setItem('drift-view', seat ? 'inside' : 'behind'); } catch { /* storage is optional */ } }
 $('view-btn').addEventListener('click', e => { swapView(); e.currentTarget.blur(); }); $('hurt').addEventListener('click', e => { repair(); e.currentTarget.blur(); });
  const lift = { y: 0, pitch: 0, roll: 0, bump: 0, cam: 0, snow: 0, high: 0 }, map = $('map').getContext('2d'); let camBack = 6, mapInfo = null, mapImage = null;
+// The map turns with the camera, so that ahead is always up. The car stays a little below the middle, to see further forward.
+// Whatever has to be found but lies outside the map waits at its rim.
+const MAP = { at: 150, r: 146, x: 150, y: 186 };
 function drawMap() {
-  const size = 150;
-  if (!mapImage) { mapImage = document.createElement('canvas'); mapImage.width = mapImage.height = size * 2; mapInfo = city.minimap(mapImage.getContext('2d'), size * 2); }
-  map.clearRect(0, 0, size * 2, size * 2); map.drawImage(mapImage, 0, 0);
-  if (city.derby) { map.fillStyle = '#e0b072'; for (const [x, z] of city.derby.boxDots()) map.fillRect(mapInfo.ox + x * mapInfo.scale - 2, mapInfo.oy + z * mapInfo.scale - 2, 4, 4); }
-  for (const [x, z, color] of [...together.dots(), ...(city.derby?.dots() ?? []), ...flow.coffee.dots()]) { map.fillStyle = color; map.strokeStyle = '#1c1424'; map.lineWidth = 3; map.beginPath(); map.arc(mapInfo.ox + x * mapInfo.scale, mapInfo.oy + z * mapInfo.scale, 9, 0, 7); map.stroke(); map.fill(); }
-  map.save(); map.translate(mapInfo.ox + car.x * mapInfo.scale, mapInfo.oy + car.z * mapInfo.scale); map.rotate(Math.PI - car.h);
-  map.fillStyle = '#ff5a3c'; map.strokeStyle = '#fff6ee'; map.lineWidth = 3; map.beginPath(); map.moveTo(0, -13); map.lineTo(9, 11); map.lineTo(0, 6); map.lineTo(-9, 11); map.closePath(); map.stroke(); map.fill(); map.restore();
+  if (!mapImage) {
+    mapImage = document.createElement('canvas'); mapImage.width = mapImage.height = 300; const all = 150 / city.minimap(mapImage.getContext('2d'), 300).scale, seen = Math.min(220, Math.max(Math.min(90, all * 1.1), all * .55));      // metres from the middle to the edge
+    mapImage.width = mapImage.height = Math.round(300 * all / seen); mapInfo = city.minimap(mapImage.getContext('2d'), mapImage.width);
+  }
+  const { scale: k, ox, oy } = mapInfo, turn = camYaw - Math.PI, s = Math.sin(turn), c = Math.cos(turn), at = (x, z) => { const a = (x - car.x) * k, b = (z - car.z) * k; return [MAP.x + a * c - b * s, MAP.y + a * s + b * c]; };
+  map.clearRect(0, 0, 300, 300); map.save(); map.beginPath(); map.arc(MAP.at, MAP.at, MAP.r, 0, 7); map.fillStyle = '#1c142499'; map.fill(); map.clip();
+  map.save(); map.translate(MAP.x, MAP.y); map.rotate(turn); map.translate(-ox - car.x * k, -oy - car.z * k); map.drawImage(mapImage, 0, 0);
+  if (city.derby) { map.fillStyle = '#e0b072'; for (const [x, z] of city.derby.boxDots()) map.fillRect(ox + x * k - 2, oy + z * k - 2, 4, 4); }
+  map.restore(); map.restore(); map.strokeStyle = '#fff6ee90'; map.lineWidth = 3; map.beginPath(); map.arc(MAP.at, MAP.at, MAP.r, 0, 7); map.stroke();
+  // `lit` runs from 0 to 1 for a dot that blinks.
+  for (const [x, z, color, lit] of [...together.dots(), ...(city.derby?.dots() ?? []), ...flow.coffee.dots()]) {
+    let [px, py] = at(x, z); const far = MAP.r - 12; if (Math.hypot(px - MAP.at, py - MAP.at) > far) { const dx = px - MAP.x, dy = py - MAP.y, l = Math.hypot(dx, dy), ux = dx / l, uy = dy / l, fx = MAP.x - MAP.at, fy = MAP.y - MAP.at, b = fx * ux + fy * uy, d = -b + Math.sqrt(b * b - fx * fx - fy * fy + far * far); px = MAP.x + ux * d; py = MAP.y + uy * d; }
+    map.strokeStyle = '#1c1424'; map.lineWidth = 3; map.fillStyle = lit === undefined ? color : lit > .5 ? '#ffffff' : color; map.beginPath(); map.arc(px, py, lit === undefined ? 9 : 10 + 4 * lit, 0, 7); map.stroke(); map.fill();
+    if (lit !== undefined) { map.strokeStyle = color; map.lineWidth = 4; map.beginPath(); map.arc(px, py, 16 + 6 * lit, 0, 7); map.stroke(); }
+  }
+  map.save(); map.translate(MAP.x, MAP.y); map.rotate(camYaw - car.h);
+  map.fillStyle = '#ff5a3c'; map.strokeStyle = '#fff6ee'; map.lineWidth = 3; map.beginPath(); map.moveTo(0, -15); map.lineTo(10, 12); map.lineTo(0, 7); map.lineTo(-10, 12); map.closePath(); map.stroke(); map.fill(); map.restore();
 }
 function lapEvent(e) { if (e === 'best') board.add('laps', mapId, carId); if (e && flow.over) return; if (!together.racing && (e === 'best' || e === 'lap')) sound?.cheer(nearCrowd() * (e === 'best' ? 1 : .5)); if (!together.racing && flow.lap(e, laps.last)) return; if (together.racing) { if (e === 'best' || e === 'lap') sound?.lap(e === 'best'); together.lap(e); return; } if (e === 'best' || e === 'lap') sound?.lap(e === 'best'); if (e === 'best') note(`Best lap ${clockText(laps.best)}`, 3500); else if (e === 'lap') note(`Lap ${clockText(laps.last)}, ${(laps.last - laps.best).toFixed(2)} s behind your best`, 3500); else if (e === 'start') note(!laps.on ? 'Lap started' : laps.rival ? `Chase ${laps.rival.name}` : laps.best ? 'Chase your best lap' : 'Lap started. Follow the ghost car', 2200); }
 function showLap(force) { if (!laps) return; if (force) shown.lap = shown.best = null; text('lap-time', laps.time === null ? '0:00.00' : clockText(laps.time)); const d = laps.gain; text('lap-gain', d === null ? '' : `${d < 0 ? '−' : '+'}${Math.abs(d).toFixed(1)}`); $('lap-gain').classList.toggle('slow', d > 0); text('lap-best', laps.rival ? `${laps.rival.name} ${clockText(laps.rival.time)}` : laps.best ? 'Best ' + clockText(laps.best) : 'Cross the line to start a lap'); }

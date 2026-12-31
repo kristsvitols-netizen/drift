@@ -1,6 +1,7 @@
 // What changed, newest first. Add an entry with every update: the start screen shows the first one's date,
 // and lights up for players who have not seen it yet.
 export const NEWS = [
+  { id: 35, date: '31 December 2026', items: ['The small map turns with you: ahead is always up, and it shows more of what is near', 'Coffee run: the next checkpoint blinks, on the road and on the small map'] },
   { id: 33, date: '31 December 2026', items: ['The game has a new name: Rocket Racing. The link, your records and your settings stay the same'] },
   { id: 30, date: '30 December 2026', items: ['Better trees: airy pines at Biķernieki, and leafy crowns with real twigs in the city, in Riga and on the race tracks', 'The trees move in the wind, and their shadows with them'] },
   { id: 29, date: '30 December 2026', items: ['The cars look better up close: metallic flake in the paint, lamps with real depth and brighter light at night', 'Brake discs glow after hard stops', 'The car gets dirty as you drive: road film, mud, gravel dust or snow. Stop and press H to wash it'] },
