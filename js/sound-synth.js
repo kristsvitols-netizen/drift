@@ -9,7 +9,7 @@ const TAU = Math.PI * 2;
 
 // ---------- Filters ----------
 // A filter is a function that takes one sample and returns one sample.
-function biquad(type, freq, q = 0.707) {
+export function biquad(type, freq, q = 0.707) {
   const w = TAU * Math.min(freq, RATE * 0.45) / RATE, c = Math.cos(w), al = Math.sin(w) / (2 * q), a0 = 1 + al;
   let b0, b1, b2;
   if (type === 'low') { b1 = 1 - c; b0 = b2 = b1 / 2; } else if (type === 'high') { b1 = -(1 + c); b0 = b2 = -b1 / 2; } else { b0 = al; b1 = 0; b2 = -al; }
@@ -18,18 +18,18 @@ function biquad(type, freq, q = 0.707) {
   return x => { const y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2; x2 = x1; x1 = x; y2 = y1; y1 = y; return y; };
 }
 // Sound bouncing in a pipe: a delay that feeds back, a little duller each time.
-function pipe(seconds, feedback, dull) {
+export function pipe(seconds, feedback, dull) {
   const line = new Float32Array(Math.max(1, Math.round(seconds * RATE))); let i = 0, low = 0;
   return x => { low += (line[i] - low) * dull; const y = x + feedback * low; line[i] = y; if (++i === line.length) i = 0; return y; };
 }
 // Runs a chain over a loop twice, so the end of the loop flows into its start.
-function filterLoop(buf, chain) {
+export function filterLoop(buf, chain) {
   for (let i = 0; i < buf.length; i++) chain(buf[i]);
   for (let i = 0; i < buf.length; i++) buf[i] = chain(buf[i]);
   return buf;
 }
 function filterShot(buf, chain) { for (let i = 0; i < buf.length; i++) buf[i] = chain(buf[i]); return buf; }
-function setLoudness(buf, rms) { let s = 0; for (const v of buf) s += v * v; const k = rms / (Math.sqrt(s / buf.length) || 1); for (let i = 0; i < buf.length; i++) buf[i] *= k; return buf; }
+export function setLoudness(buf, rms) { let s = 0; for (const v of buf) s += v * v; const k = rms / (Math.sqrt(s / buf.length) || 1); for (let i = 0; i < buf.length; i++) buf[i] *= k; return buf; }
 function setPeak(buf, peak) { let m = 1e-9; for (const v of buf) m = Math.max(m, Math.abs(v)); const k = peak / m; for (let i = 0; i < buf.length; i++) buf[i] *= k; return buf; }
 function fadeEnds(buf, out = 0.02) {
   const n = Math.min(buf.length, Math.round(out * RATE)); for (let i = 0; i < n; i++) buf[buf.length - 1 - i] *= i / n;
@@ -110,7 +110,7 @@ export function pop(kind) {
 
 // ---------- Tyres, road and air ----------
 // Slow wobble that returns to where it began: a few sines that fit the loop exactly.
-function wobble(secs, from, to, count) {
+export function wobble(secs, from, to, count) {
   const parts = Array.from({ length: count }, () => [Math.round((from + rnd() * (to - from)) * secs) / secs, rnd() * TAU]);
   // Worked out 800 times a second and joined with straight lines, which is much quicker than per sample.
   const size = Math.round(secs * 800), table = new Float32Array(size + 1);
