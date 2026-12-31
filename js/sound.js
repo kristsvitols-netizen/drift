@@ -1,6 +1,8 @@
-// Plays the car. The engine and the crashes are recordings (snd/CREDITS.txt); the rest is made at load by sound-synth.js. This file mixes them live.
+// Plays the car. Each car's engine is made by motors.js with some of a recorded one mixed in; the crashes are recordings (snd/CREDITS.txt); the rest is made at load by sound-synth.js. This file mixes them live.
 import * as synth from './sound-synth.js';
 import RECORDED from './recorded.js';
+import { MOTORS, strokes, motorJobs, spoolLoop, blowOff } from './motors.js';
+import * as foley from './foley.js';
 import VOICES from './voices.js';
 
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
@@ -17,7 +19,8 @@ async function recording(name) {
   const all = new Int16Array(file.slice(at + 8, at + 8 + size)), out = new Float32Array(all.length); for (let i = 0; i < all.length; i++) out[i] = all[i] / 32768; return out;
 }
 // How loud each part is in the mix.
-const LEVEL = { engine: 0.95, pops: 2.1, squeal: 0.5, scrub: 0.2, road: 0.45, wind: 0.22, spray: 0.35, whine: 0.075, starter: 0.5, hit: 1, cone: 0.6, tap: 0.8, crash: 1.7, soft: 0.62, click: 0.22, evening: 0.34, tick: 0.16, count: 0.2, voice: 1.5,
+const LEVEL = { grip: 0.8, slip: 1.3, tear: 1.4, boom: 0.62, crush: 1.05, debris: 0.8, clang: 0.75, stone: 0.8, timber: 0.9, bumper: 0.7, landing: 0.9, grind: 0.8, ping: 0.32,
+  engine: 0.95, spool: 0.13, valve: 0.42, pops: 2.1, squeal: 0.5, scrub: 0.2, road: 0.45, wind: 0.22, spray: 0.35, whine: 0.075, starter: 0.5, hit: 1, cone: 0.6, tap: 0.8, crash: 1.7, soft: 0.62, click: 0.22, evening: 0.34, tick: 0.16, count: 0.2, voice: 1.5,
   snow: 0.62, gravel: 0.75, grass: 0.4, kerb: 0.8, drag: 0.8, ratchet: 0.2, breeze: 0.12, town: 0.12, crowd: 0.3, cheer: 0.55, bird: 0.07, chime: 0.22 };
 // A crash sounds of what the car meets: another car, a steel barrier, a house or a tree; lightly (Tap) or hard (Hit). `soft` is snow or a landing.
 const THINGS = ['car', 'rail', 'wall', 'tree'], HITS = [...THINGS.flatMap(k => [k + 'Tap', k + 'Hit']), 'soft'], DRAGS = ['railDrag', 'wallDrag'];
@@ -33,11 +36,13 @@ export function createSound({ onPop = () => {}, context = null } = {}) {
   const jobs = [], raw = { voices: [], pops: { crack: [], bang: [], gurgle: [] } };
   for (const [kind, count] of [['crack', 6], ['bang', 4], ['gurgle', 4]]) for (let i = 0; i < count; i++) jobs.push(() => raw.pops[kind].push(synth.pop(kind)));
   jobs.push(
-    () => { raw.squeal = synth.squealLoop(); }, () => { raw.scrub = synth.noiseLoop(1.7, [[420, 0.8, 1], [1100, 0.9, 0.9], [2600, 0.8, 0.45]], 0.3); },
+    () => { raw.grip = foley.gripLoop(); }, () => { raw.slip = foley.slipLoop(); }, () => { raw.tear = foley.tearLoop(); }, () => { raw.grind = foley.grindLoop(); }, () => { raw.scrub = synth.noiseLoop(1.7, [[420, 0.8, 1], [1100, 0.9, 0.9], [2600, 0.8, 0.45]], 0.3); },
     () => { raw.road = synth.noiseLoop(1.9, [[62, 0.9, 1.6], [150, 0.8, 0.8], [520, 0.7, 0.16]], 0.18); }, () => { raw.wind = synth.noiseLoop(2.3, [[380, 0.6, 1], [900, 0.6, 0.5]]); },
     () => { raw.spray = synth.noiseLoop(1.5, [[3300, 0.6, 1], [6500, 0.7, 0.8], [900, 0.8, 0.3]], 0.2); },
-    () => { raw.knocks = [synth.knock(), synth.knock(), synth.knock()]; raw.click = synth.click(); raw.starter = synth.starter(); raw.whine = synth.whineLoop(); raw.echo = synth.streetEcho(); },
+    () => { raw.knocks = [synth.knock(), synth.knock(), synth.knock()]; raw.click = synth.click(); raw.starter = synth.starter(); raw.whine = synth.whineLoop(); raw.spool = spoolLoop(); raw.valve = [blowOff(false), blowOff(true)]; raw.echo = synth.streetEcho(); },
   );
+  // Several of each, so that no two crashes sound the same.
+  raw.layers = {}; for (const [k, count, make = foley[k]] of [['boom', 3], ['crush', 5], ['debris', 3, () => foley.debris(false)], ['glass', 3, () => foley.debris(true)], ['clang', 3], ['stone', 3], ['timber', 3], ['bumper', 4], ['landing', 3], ['ping', 7]]) { raw.layers[k] = []; for (let i = 0; i < count; i++) jobs.push(() => raw.layers[k].push(make())); }
   for (const k of ['snow', 'gravel', 'grass', 'kerb', 'breeze', 'town']) jobs.push(() => { raw[k] = synth[k + 'Loop'](); });
   jobs.push(() => { raw.crowd = synth.crowd(false); }, () => { raw.cheer = synth.crowd(true); },
     () => { raw.ratchet = synth.ratchet(); raw.bird = synth.bird(); raw.lap = synth.chime([660, 880]); raw.best = synth.chime([660, 880, 1320]); });
@@ -87,10 +92,17 @@ export function createSound({ onPop = () => {}, context = null } = {}) {
     const tone = ctx.createBiquadFilter(); tone.type = 'lowpass'; tone.Q.value = 0.8; tone.frequency.value = 2000; tone.connect(engine);
     if (ctx.createStereoPanner) for (const [late, side] of [[0.009, -0.8], [0.0136, 0.8]]) { const d = ctx.createDelay(0.05), pan = ctx.createStereoPanner(); d.delayTime.value = late; pan.pan.value = side; engine.connect(d); d.connect(pan); pan.connect(gain(0.3, bus)); }
     const voices = [], sources = [];
-    bank.voices.forEach((list, side) => voices.push(list.map(v => { const g = gain(0, tone), s = loop(v.data, g, firing(850) / v.hz, v.rate); sources.push(s); return { g: g.gain, s, hz: v.hz }; })));
+    // The exhaust and the body of the car ring at their own pitches whatever the revs are. The recording and the made engine both go through them.
+    const body = [0, 1, 2, 3, 4].map(() => { const f = ctx.createBiquadFilter(); f.type = 'peaking'; f.gain.value = 0; return f; }); body.forEach((f, i) => f.connect(body[i + 1] ?? tone));
+    const real = gain(1, body[0]), made = gain(0, body[0]);
+    bank.voices.forEach((list, side) => voices.push(list.map(v => { const g = gain(0, real), s = loop(v.data, g, firing(850) / v.hz, v.rate); sources.push(s); return { g: g.gain, s, hz: v.hz }; })));
 
     const part = (data, sendLevel, rate = 1, made) => { const g = gain(0, bus); if (sendLevel) g.connect(wet(sendLevel)); const s = loop(data, g, rate, made); sources.push(s); return { g: g.gain, rate: s.playbackRate }; };
     // Pops go round the compressor, which would squash them, and straight to the volume control.
+    // Tyres: each axle has its own three stages, and the side that carries the weight is the louder one.
+    const lean = ctx.createStereoPanner?.() ?? null, tyreBus = gain(1, lean ?? bus); if (lean) lean.connect(bus); tyreBus.connect(wet(0.13));
+    const tyre = (data, rate) => { const g = gain(0, tyreBus), s = loop(data, g, rate); sources.push(s); return { g: g.gain, rate: s.playbackRate }; };
+    const tyres = { lean: lean?.pan, grip: tyre(bank.grip, 1), rear: tyre(bank.slip, 1), front: tyre(bank.slip, 1.17), rearTear: tyre(bank.tear, 1), frontTear: tyre(bank.tear, 1.13) };
     const popBus = gain(LEVEL.pops, master); popBus.connect(wet(0.34));
     const hitBus = gain(1, bus); hitBus.connect(wet(0.2));
     // Crashes go round it too, so that a hard one is really louder than a knock.
@@ -98,15 +110,15 @@ export function createSound({ onPop = () => {}, context = null } = {}) {
     // Music that plays inside the roastery and is heard through its walls.
     const inside = ctx.createBiquadFilter(); inside.type = 'lowpass'; inside.frequency.value = 760; inside.Q.value = 0.4; const evening = gain(0, bus); inside.connect(evening); evening.connect(wet(0.5));
     live = {
-      master, engine: engine.gain, tone: tone.frequency, voices, popBus, hitBus, crashBus,
-      inside, evening: evening.gain, rear: part(bank.squeal, 0.14), front: part(bank.squeal, 0.1, 1.2), scrub: part(bank.scrub, 0.08), road: part(bank.road, 0), wind: part(bank.wind, 0), spray: part(bank.spray, 0), whine: part(bank.whine, 0.05), starter: buffer([bank.starter]),
+      master, engine: engine.gain, tone: tone.frequency, voices, popBus, hitBus, crashBus, body, real: real.gain, made, loop, gain, spool: part(bank.spool, 0.1), valve: bank.valve.map(d => buffer([d])),
+      inside, evening: evening.gain, ...tyres, layers: Object.fromEntries(Object.entries(bank.layers).map(([k, list]) => [k, list.map(d => buffer([d]))])), grind: part(bank.grind, 0.14), scrub: part(bank.scrub, 0.08), road: part(bank.road, 0), wind: part(bank.wind, 0), spray: part(bank.spray, 0), whine: part(bank.whine, 0.05), starter: buffer([bank.starter]),
       pops: Object.fromEntries(Object.entries(bank.pops).map(([k, list]) => [k, list.map(d => buffer([d]))])),
       ...Object.fromEntries(['snow', 'gravel', 'grass', 'kerb', 'breeze', 'town'].map(k => [k, part(bank[k], 0)])), ...Object.fromEntries(DRAGS.map(k => [k, part(bank.hits[k][0], 0.12, 1, RECORDED.rate)])), hits: Object.fromEntries(HITS.map(k => [k, bank.hits[k].map(d => buffer([d], RECORDED.rate))])), crowd: part(bank.crowd, 0.1), echoBack: echoBack.gain,
       ...Object.fromEntries(['cheer', 'ratchet', 'bird', 'lap', 'best'].map(k => [k, buffer([bank[k]])])),
       knocks: bank.knocks.map(d => buffer([d])), click: buffer([bank.click]), boxes: [0, 1, 2, 3].map(() => buffer([synth.box(false)])), thud: buffer([synth.box(true)]),
     };
     const at = ctx.currentTime + 0.02; for (const s of sources) s.start(at);
-    api.ready = true;
+    api.ready = true; fit();
   }
   const slide = (param, value, time = 0.03) => param.setTargetAtTime(value, ctx.currentTime, time);
   function play(buf, level, rate, to, delay = 0, pan = 0) {
@@ -116,8 +128,31 @@ export function createSound({ onPop = () => {}, context = null } = {}) {
   }
 
   // ---------- Popcorn ----------
-  let nature = { pitch: 1, bright: 1, scale: 1 };
-  let hot = 0, crackle = 0, fire = 0, lastShift = 0, lastGear = 0, load = 0, stutter = 0, volley = [], duck = 0, talk = null;
+  let nature = { pitch: 1, bright: 1, scale: 1, id: 'e46', redline: 6600 };
+  // ---------- The engine of the chosen car ----------
+  // Its loops are made the first time the car is chosen, one at a time between frames; until then the recording plays alone.
+  const shelf = {}; let fitted = null;
+  const tuned = (id, redline) => shelf[id] ??= new Promise(done => {
+    const lists = [[], []], todo = motorJobs(MOTORS[id], redline, lists), next = () => { todo.shift()(); if (todo.length) setTimeout(next, 0); else { shelf[id].lists = lists; done(); fit(); } }; setTimeout(next, 0);
+  });
+  function fit() {
+    const { id } = nature, m = MOTORS[id], lists = shelf[id]?.lists; if (!live || !lists || fitted?.id === id) return;
+    if (fitted) { const old = fitted; slide(old.out.gain, 0, 0.03); for (const s of old.sources) s.stop(ctx.currentTime + 0.25); setTimeout(() => old.out.disconnect(), 400); }
+    const out = live.gain(0, live.made), sources = [], at = ctx.currentTime + 0.02;
+    const voices = lists.map(list => list.map(v => { const g = live.gain(0, out), s = live.loop(v.data, g, heard / v.rpm, v.rate); sources.push(s); return { g: g.gain, s, rpm: v.rpm }; }));
+    for (const s of sources) s.start(at); live.made.gain.value = 0.66; slide(out.gain, 1, 0.05); slide(live.real, m.real * 0.8, 0.05);
+    live.body.forEach((f, i) => { const [hz, q, dB] = m.body[i] ?? [1000, 1, 0]; slide(f.frequency, hz); slide(f.Q, q); slide(f.gain, dB); }); fitted = { id, m, out, voices, sources };
+  }
+  // Turbo pressure. It builds under gas and goes out through the valve when the gas closes.
+  let boost = 0, surge = 0;
+  function turbo(dt, car, on, rpm) {
+    const m = fitted?.m; if (!m?.turbo) { slide(live.spool.g, 0, 0.05); boost = 0; return; }
+    const shut = car.throttle < 0.35 || car.shift > 0, want = shut ? 0 : on * ramp(1900, 4600, rpm * nature.scale);
+    if (shut && boost > 0.45) { const chatter = Math.random() < m.flutter; play(live.valve[chatter ? 1 : 0], LEVEL.valve * m.valve * boost * (car.shift > 0 ? 0.65 : 1), 0.92 + Math.random() * 0.16, live.hitBus, 0.02); boost = 0.12; }
+    boost += (want - boost) * (1 - Math.exp(-dt / (want > boost ? 0.42 : 0.16)));
+    slide(live.spool.g, LEVEL.spool * m.turbo * boost ** 1.6, 0.04); slide(live.spool.rate, 0.55 + 0.95 * boost + 0.25 * ramp(2500, 6600, rpm * nature.scale), 0.06);
+  }
+  let hot = 0, crackle = 0, fire = 0, lastShift = 0, lastGear = 0, load = 0, stutter = 0, volley = [], duck = 0, stun = 0, talk = null;
   function firePop(kind, strength) {
     const list = live.pops[kind], level = strength * (kind === 'bang' ? 1 : kind === 'crack' ? 0.78 : 0.6);
     play(list[Math.random() * list.length | 0], level, 0.86 + Math.random() * 0.32, live.popBus, 0, (Math.random() - 0.5) * 0.3);
@@ -160,15 +195,19 @@ export function createSound({ onPop = () => {}, context = null } = {}) {
   let age = 0, turned = false, heard = 850, home = false; const CATCH = 0.84;
   // Two neighbouring loops share the current engine speed.
   function motor(rpm, on, level) {
-    const hz = firing(rpm) * nature.pitch, rev = ramp(700, 6600, rpm);
+    const m = fitted?.m, revs = firing(rpm) * 20, hz = m ? strokes(m, revs) : firing(rpm) * nature.pitch, rev = ramp(700, 6600, rpm * nature.scale);
+    if (m) fitted.voices.forEach((list, side) => {
+      let k = 0; while (k < list.length - 2 && revs > list[k + 1].rpm) k++; const t = ramp(list[k].rpm, list[k + 1].rpm, revs), much = (side ? 1 - on : on) ** 0.7;
+      list.forEach((v, i) => { slide(v.g, much * (i === k ? 1 - t : i === k + 1 ? t : 0), 0.018); slide(v.s.playbackRate, revs / v.rpm, 0.02); });
+    });
     live.voices.forEach((list, side) => {
       let k = 0; while (k < list.length - 2 && hz > list[k + 1].hz) k++; const t = ramp(list[k].hz, list[k + 1].hz, hz), much = Math.sqrt(side ? 1 - on : on);
       list.forEach((v, i) => { slide(v.g, much * Math.sqrt(i === k ? 1 - t : i === k + 1 ? t : 0), 0.018); slide(v.s.playbackRate, hz / v.hz, 0.02); });
     });
-    slide(live.engine, level * LEVEL.engine * 0.9 * (0.44 + 0.56 * rev ** 0.9) * (0.50 + 0.50 * on), 0.012); slide(live.tone, nature.bright * (1400 + 1900 * rev + (3600 + 9700 * rev) * on), on > 0.5 ? 0.05 : 0.09);
+    slide(live.engine, level * LEVEL.engine * 0.9 * (0.44 + 0.56 * rev ** 0.9) * (0.50 + 0.50 * on), 0.012); slide(live.tone, (m?.top ?? nature.bright) * (1400 + 1900 * rev + (3600 + 9700 * rev) * on), on > 0.5 ? 0.05 : 0.09);
   }
   // ---------- Called every frame ----------
-  api.update = (dt, car, input = {}, { wet = 0, speed = Math.hypot(car.u, car.v), spray = wet, snow = 0, ice = 0, gravel = 0, grass = 0, kerb = 0, crowd = 0, air = 0 } = {}) => {
+  api.update = (dt, car, input = {}, { wet = 0, speed = Math.hypot(car.u, car.v), spray = wet, snow = 0, ice = 0, gravel = 0, grass = 0, kerb = 0, crowd = 0, air = 0, hold = 1 } = {}) => {
     if (!live || paused || home || !(dt > 0)) return;
     if (!turned) { turned = true; play(live.click, LEVEL.click * 1.4, 0.8, live.hitBus); play(live.starter, LEVEL.starter, 1, live.hitBus, 0.05); } if (age < CATCH && age + dt >= CATCH) firePop('gurgle', 0.7); age += dt;
     const caught = ramp(CATCH, CATCH + 0.07, age), flare = age > CATCH ? 1750 * (1 - Math.exp(-(age - CATCH) / 0.06)) * Math.exp(-(age - CATCH) / 0.32) : 0;
@@ -176,16 +215,25 @@ export function createSound({ onPop = () => {}, context = null } = {}) {
     heard += (Math.max(car.rpm, 850 + flare) - heard) * (1 - Math.exp(-dt * 13));
     sway += ((Math.random() - 0.5) * 60 - sway) * (1 - Math.exp(-dt * 7));       // an engine never idles perfectly evenly
     const rpm = clamp(heard + sway * (1 - ramp(900, 1800, heard)), 700, 6900), cutting = car.shift > 0 || (stutter > 0 && stutter < 0.45);
-    load += ((cutting ? 0 : car.throttle) - load) * (1 - Math.exp(-dt * 20));
-    const on = Math.min(1, load * 1.15); motor(rpm, on, caught * (1 - Math.max(duck, talk ? 0.35 : 0))); duck *= Math.exp(-dt / 0.09);
+    load += ((cutting ? 0 : car.throttle) - load) * (1 - Math.exp(-dt * (cutting ? 45 : 24)));
+    if (car.shift > 0) surge = 1; else surge *= Math.exp(-dt / 0.12);       // the next gear bites: a short bark
+    const on = Math.min(1, load * 1.15); motor(rpm, on, caught * (1 - Math.max(duck, stun, talk ? 0.35 : 0)) * (1 - 0.2 * ramp(2, 7, Math.max(car.rearSlip, car.frontSlip)) * (1 - clamp(wet))) * (car.shift > 0 ? 0.6 : 1 + 0.28 * surge * on)); turbo(dt, car, on, rpm); duck *= Math.exp(-dt / 0.09); stun *= Math.exp(-dt / 0.45);
 
     // Tyres: a squeal that climbs with the slide and turns to a roar when the wheels really spin.
     const down = 1 - clamp(air), dry = (1 - 0.85 * clamp(wet)) * (1 - clamp(gravel + grass)) * down, stop = (input.brake > 0.3 && car.u > 2 ? 1 : 0) * ramp(5, 9.5, -(car.ax ?? 0)),      // tyres at their limit under hard braking
       rs = car.rearSlip, fs = car.frontSlip, moving = ramp(0.5, 3, Math.max(speed, rs));
-    slide(live.rear.g, LEVEL.squeal * dry * moving * ramp(1.6, 6.5, rs) ** 0.8 * (1 - 0.35 * ramp(10, 22, rs)), 0.05);
-    slide(live.rear.rate, 0.82 + 0.26 * ramp(1.5, 11, rs) + 0.08 * ramp(5, 30, speed) - 0.1 * ramp(13, 26, rs), 0.09);
-    slide(live.front.g, LEVEL.squeal * dry * moving * Math.max(0.75 * ramp(1.8, 6, fs), 0.26 * stop), 0.05);
-    slide(live.front.rate, 1.08 + 0.24 * ramp(2, 10, fs), 0.09);
+    // First a moan while the tyres still hold but are near their limit, then the squeal as they let go, then a roar when they are gone.
+    const pull = Math.hypot(car.ay ?? 0, input.brake > 0.1 ? car.ax ?? 0 : 0) / (9.81 * hold), near = ramp(0.5, 1, pull) * ramp(4, 11, speed);
+    const quickly = (p, v) => slide(p, v, v > (was.get(p) ?? 0) ? 0.022 : 0.085, was.set(p, v)), stage = (squeal, tear, slip, extra, pitch) => {
+      const gone = ramp(5.5, 15, slip), begun = Math.max(ramp(1.1, 4.6, slip), extra) ** 0.8;
+      quickly(squeal.g, LEVEL.slip * dry * moving * begun * (1 - 0.6 * gone)); slide(squeal.rate, pitch * (0.84 + 0.22 * ramp(1, 9, slip) + 0.1 * ramp(6, 34, speed) - 0.16 * gone), 0.07);
+      quickly(tear.g, LEVEL.tear * dry * moving * gone ** 0.7); slide(tear.rate, pitch * (0.78 + 0.42 * ramp(5, 26, slip)), 0.09);
+    };
+    stage(live.rear, live.rearTear, rs, 0, 1); stage(live.front, live.frontTear, fs * 0.92, 0.6 * stop, 1.15);
+    slide(live.grip.g, LEVEL.grip * dry * near * (1 - 0.75 * ramp(3, 8, Math.max(rs, fs))), 0.05); slide(live.grip.rate, 0.82 + 0.3 * near + 0.14 * ramp(8, 40, speed), 0.08);
+    if (live.lean) slide(live.lean, clamp((car.ay ?? 0) / 9.81, -1, 1) * 0.38, 0.12);
+    // Stones thrown up against the floor.
+    if (gravel > 0.15 && Math.random() < dt * 26 * gravel * down * ramp(3, 24, speed + rs)) layer('ping', LEVEL.ping * (0.25 + 0.75 * Math.random() ** 2), 0.75 + Math.random() * 0.6, 0, Math.random() * 1.4 - 0.7, live.hitBus);
     slide(live.scrub.g, LEVEL.scrub * moving * down * (1 - 0.5 * wet) * Math.max(ramp(1, 13, rs + fs * 0.5), 0.55 * stop), 0.06); slide(live.scrub.rate, 0.8 + 0.5 * ramp(0, 20, rs), 0.1);
     slide(live.road.g, LEVEL.road * down * (1 - 0.5 * snow) * ramp(0.5, 32, speed) ** 0.8, 0.1); slide(live.road.rate, 0.75 + 0.6 * ramp(0, 45, speed), 0.1);
     slide(live.wind.g, LEVEL.wind * ramp(6, 52, speed) ** 1.6, 0.15); slide(live.wind.rate, 0.8 + 0.5 * ramp(5, 50, speed), 0.15);
@@ -197,7 +245,8 @@ export function createSound({ onPop = () => {}, context = null } = {}) {
     slide(live.gravel.g, LEVEL.gravel * gravel * busy, 0.04); slide(live.gravel.rate, quick, 0.08);
     slide(live.grass.g, LEVEL.grass * grass * busy, 0.05); slide(live.grass.rate, quick, 0.08);
     slide(live.kerb.g, LEVEL.kerb * kerb * ramp(0.5, 9, speed), 0.015); slide(live.kerb.rate, clamp(speed / 0.9 / 12, 0.2, 3.4), 0.03);
-    for (const k of DRAGS) { slide(live[k].g, LEVEL.drag * rub[k], 0.03); slide(live[k].rate, 0.7 + 0.6 * ramp(2, 35, speed), 0.06); rub[k] *= Math.exp(-dt / 0.11); }
+    for (const k of DRAGS) { slide(live[k].g, LEVEL.drag * rub[k], 0.03); slide(live[k].rate, 0.7 + 0.6 * ramp(2, 35, speed), 0.06); }
+    slide(live.grind.g, LEVEL.grind * Math.max(rub.railDrag, rub.wallDrag * 0.55), 0.025); slide(live.grind.rate, (rub.railDrag >= rub.wallDrag ? 0.8 : 0.58) + 0.45 * ramp(2, 38, speed), 0.06); for (const k of DRAGS) rub[k] *= Math.exp(-dt / 0.11);
     // The place: town hum or wind, people in the grandstand, now and then a bird.
     for (const k of ['breeze', 'town']) slide(live[k].g, PLACES[place].air === k ? LEVEL[k] : 0, 0.4);
     slide(live.crowd.g, LEVEL.crowd * clamp(crowd) * (1 + joy), 0.2); joy *= Math.exp(-dt / 2);
@@ -205,9 +254,11 @@ export function createSound({ onPop = () => {}, context = null } = {}) {
     if (input.hand && !pulled && speed < 60) play(live.ratchet, LEVEL.ratchet, 0.95 + Math.random() * 0.1, live.hitBus); pulled = !!input.hand;
     popcorn(dt, car, input);
   };
+  const was = new Map(), layer = (k, level, rate = 1, delay = 0, pan = 0, to = live.crashBus) => { const l = live.layers[k]; if (level > 0.01) play(l[Math.random() * l.length | 0], level, rate, to, delay, pan); };
   const rub = { railDrag: 0, wallDrag: 0 }; let sway = 0, joy = 0, nextBird = 4, pulled = false;
   // Each car has its own voice: the van's engine is lower and duller.
-  api.engine = (pitch, bright, redline = 6600) => { nature = { pitch, bright, scale: 6600 / redline }; };
+  api.engine = (pitch, bright, redline = 6600, id = 'e46') => { nature = { pitch, bright, scale: 6600 / redline, id: MOTORS[id] ? id : 'e46', redline }; boost = 0; tuned(nature.id, redline); fit(); };
+  api.tuned = id => shelf[id];
   api.place = id => { place = PLACES[id] ? id : 'city'; rub.railDrag = rub.wallDrag = joy = 0; if (live) slide(live.echoBack, PLACES[place].echo, 0.1); };
   // Called while the car slides along something hard; metres a second.
   api.scrape = (v, on = 'wall') => { const k = on === 'rail' ? 'railDrag' : 'wallDrag'; rub[k] = Math.max(rub[k], ramp(2, 22, v) ** 0.8); };
@@ -224,10 +275,16 @@ export function createSound({ onPop = () => {}, context = null } = {}) {
   api.hit = (strength, on = 'car') => {
     if (!live || paused || !(strength > 0.03) || ctx.currentTime - lastHit < 0.09) return; lastHit = ctx.currentTime;
     const s = clamp(strength), pick = k => live.hits[k][Math.random() * live.hits[k].length | 0], rate = 0.92 + Math.random() * 0.14, pan = (Math.random() - 0.5) * 0.3;
+    if (on === 'land') { duck = Math.max(duck, 0.3 * s); return layer('landing', LEVEL.landing * (0.25 + 0.9 * s), 0.92 + Math.random() * 0.16); }
     if (on === 'soft') return play(pick('soft'), LEVEL.soft * s ** 0.6, rate, live.crashBus);
-    // From a knock to a real crash the hard sound fades in over the light one; the harder, the lower and louder.
-    duck = Math.max(duck, 0.75 * ramp(0.1, 0.8, s));         // the engine steps back behind it
-    const hard = ramp(0.12, 0.45, s); if (hard < 1) play(pick(on + 'Tap'), LEVEL.tap * (1 - hard) * (0.4 + 2 * s), rate * 1.05, live.crashBus, 0, pan); if (hard > 0) play(pick(on + 'Hit'), LEVEL.crash * hard * (0.3 + 0.7 * s), rate * (1.1 - 0.2 * s), live.crashBus, 0, pan);
+    // A crash is built in layers. A knock is only the bumper; harder, and the weight comes in, metal folds, bits fall off, and last the glass goes. The harder, the lower.
+    duck = Math.max(duck, 0.8 * ramp(0.08, 0.6, s)); stun = Math.max(stun, 0.7 * ramp(0.25, 0.9, s));       // after a big one it stays back, so the bits are heard
+    const hard = ramp(0.1, 0.42, s), deep = 1.08 - 0.2 * s, own = { rail: 'clang', wall: 'stone', tree: 'timber' }[on], any = () => 0.93 + Math.random() * 0.14;
+    layer('bumper', LEVEL.bumper * (1 - 0.7 * hard) * (0.3 + 1.6 * s), any(), 0, pan); if (hard < 1) play(pick(on + 'Tap'), LEVEL.tap * 0.7 * (1 - hard) * (0.4 + 2 * s), rate * 1.05, live.crashBus, 0, pan);
+    if (own) layer(own, LEVEL[own] * (0.12 + 0.88 * ramp(0.05, 0.6, s)), any() * deep, 0, pan);
+    layer('boom', LEVEL.boom * ramp(0.06, 0.6, s) ** 0.8, any() * deep);
+    if (hard > 0) { play(pick(on + 'Hit'), LEVEL.crash * 0.55 * hard * (0.3 + 0.7 * s), rate * deep, live.crashBus, 0, pan); layer('crush', LEVEL.crush * hard * (0.35 + 0.65 * s) * (on === 'tree' ? 0.75 : 1), any() * deep, 0.006, pan); }
+    layer(s > 0.55 ? 'glass' : 'debris', LEVEL.debris * ramp(0.2, 0.75, s), any(), 0.07 + 0.05 * Math.random(), -pan * 1.6);
   };
   api.cone = strength => {
     if (!live || paused || !(strength > 0) || ctx.currentTime - lastCone < 0.03) return; lastCone = ctx.currentTime;
@@ -246,7 +303,7 @@ export function createSound({ onPop = () => {}, context = null } = {}) {
     if (on === home) return; home = on; if (!on) { age = 0; turned = false; heard = 850; } blip = 9; hot = crackle = 0; volley = [];
     if (!live) return; slide(live.evening, on ? LEVEL.evening : 0, on ? 1.2 : 0.25); if (on) hush();
   };
-  const hush = () => { slide(live.engine, 0, 0.08); for (const k of ['rear', 'front', 'scrub', 'road', 'wind', 'spray', 'whine', 'snow', 'gravel', 'grass', 'kerb', 'breeze', 'crowd', ...DRAGS]) slide(live[k].g, 0, 0.1); slide(live.town.g, LEVEL.town * 0.4, 0.8); };
+  const hush = () => { slide(live.engine, 0, 0.08); for (const k of ['grip', 'rear', 'front', 'rearTear', 'frontTear', 'grind', 'scrub', 'road', 'wind', 'spray', 'whine', 'spool', 'snow', 'gravel', 'grass', 'kerb', 'breeze', 'crowd', ...DRAGS]) slide(live[k].g, 0, 0.1); slide(live.town.g, LEVEL.town * 0.4, 0.8); };
   api.evening = dt => {
     if (!live || paused || !home) return; const now = ctx.currentTime;
     if (next < now) { next = now + 0.1; slide(live.evening, LEVEL.evening, 1.2); hush(); }
