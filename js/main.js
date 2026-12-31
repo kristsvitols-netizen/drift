@@ -48,7 +48,7 @@ function takeCar(id) {
   carId = id; ({ model, flames, reflections, damage } = K); useSpec(id); voiceOf();
 }
 let sound = null;
-function voiceOf() { sound?.engine(...CARS[carId].voice, CAR.redline); }
+function voiceOf() { sound?.engine(...CARS[carId].voice, CAR.redline, carId); }
 takeCar(carId);
 try { sound = createSound({ onPop: p => { flames.pop(p); flow.pop(); } }); } catch (e) { console.warn('No sound:', e); }
 voiceOf();
@@ -400,7 +400,7 @@ function snowDrive(dt) {
   const { y: at, road } = level(car.x, car.z), y = climb(at, dt, true), was = air.up; deep = 0;
   for (const [l, f] of [[.74, CAR.a], [-.74, CAR.a], [.74, -CAR.b], [-.74, -CAR.b]]) deep += city.deepSnow(...world(l, f)) / 4;
   air.vy -= 9.8 * dt; air.y += air.vy * dt; const rise = road && city.onIce(car.x, car.z) === 0 ? Math.max(-6, Math.min(3.5, (y - air.ground) / dt)) : Math.min(0, (y - air.ground) / dt); air.ground = y;
-  if (air.y <= y) { if (was > .12 && rise - air.vy > 1.2) { sound?.hit(Math.min(.5, (rise - air.vy) / 9), 'soft'); lift.bump = Math.min(.09, (rise - air.vy) * .022); if (car.u > 5) for (let i = 0; i < 26; i++) { const [x, z] = world((Math.random() - .5) * 1.9, (Math.random() - .5) * 3.6); smoke.powder(x, y + .15, z, Math.sin(car.h) * car.u * .5, 1.4, Math.cos(car.h) * car.u * .5, .3); } } air.y = y; air.vy = Math.max(-5, rise); }
+  if (air.y <= y) { if (was > .12 && rise - air.vy > 1.2) { sound?.hit(Math.min(.5, (rise - air.vy) / 9), city.snow ? 'soft' : 'land'); lift.bump = Math.min(.09, (rise - air.vy) * .022); if (car.u > 5) for (let i = 0; i < 26; i++) { const [x, z] = world((Math.random() - .5) * 1.9, (Math.random() - .5) * 3.6); smoke.powder(x, y + .15, z, Math.sin(car.h) * car.u * .5, 1.4, Math.cos(car.h) * car.u * .5, .3); } } air.y = y; air.vy = Math.max(-5, rise); }
   air.up = air.y - y; const off = Math.min(1, Math.max(0, (air.up - .03) / .07)), ice = city.onIce(car.x, car.z);
   Object.assign(now, tune, { surface: (.66 - .24 * ice) * (1 - .97 * off) * (1 - .15 * deep), power: tune.power * (.85 - .16 * ice), help: tune.help * (CAR.fwd ? .45 : 1), calm: CAR.fwd ? 1 : 1.35 });   // slides on snow turn slowly enough to be caught
   if (!off) { const k = Math.exp(-deep * 1.1 * Math.min(1, .25 + Math.hypot(car.u, car.v) / 9) * dt);   // slow cars can dig themselves out
@@ -410,7 +410,7 @@ function snowDrive(dt) {
 function hillDrive(dt) {
   const y = climb(level(car.x, car.z).y, dt, false), was = air.up; air.vy -= 9.8 * dt; air.y += air.vy * dt; const rise = Math.max(-6, Math.min(6.5, (y - air.ground) / dt)); air.ground = y;
   if (air.y <= y) {
-    const drop = rise - air.vy; if (was > .1 && drop > 1.2) { sound?.hit(Math.min(.55, drop / 11), 'soft'); lift.bump = Math.min(.13, drop * .024); for (let i = 0; i < 14; i++) { const [x, z] = world((Math.random() - .5) * 1.7, (Math.random() - .5) * 3); smoke.dust(x, y + .1, z, Math.sin(car.h) * car.u * .4, .8, Math.cos(car.h) * car.u * .4, .16); } }
+    const drop = rise - air.vy; if (was > .1 && drop > 1.2) { sound?.hit(Math.min(.55, drop / 11), 'land'); lift.bump = Math.min(.13, drop * .024); for (let i = 0; i < 14; i++) { const [x, z] = world((Math.random() - .5) * 1.7, (Math.random() - .5) * 3); smoke.dust(x, y + .1, z, Math.sin(car.h) * car.u * .4, .8, Math.cos(car.h) * car.u * .4, .16); } }
     if (jumped > .45) landed(jumped, Math.hypot(car.x - leftAt[0], car.z - leftAt[1])); jumped = 0; air.y = y; air.vy = Math.max(-6, rise);
   } else if (air.y - y > .06) { if (!jumped) leftAt = [car.x, car.z]; jumped += dt; }
   air.up = air.y - y; const fly = Math.min(1, Math.max(0, (air.up - .03) / .07)); now.surface *= 1 - .97 * fly; if (fly) return;
@@ -484,7 +484,7 @@ function effects(dt, input) {
   }
   smoke.update(dt); flames.update(dt); if (!started) return;
   engineSmoke(dt, vx, vz);
-  const heard = { wet, speed, air: flying ? 1 : 0 };
+  const heard = { wet, speed, air: flying ? 1 : 0, hold: CAR.gripF };
   if (city.dry) {
     Object.assign(heard, { gravel: Math.max(sunk, loose * .55), grass: Math.max(0, off - sunk), wet: 0 });
     const T = city.track; if (T) heard.kerb = Math.min(1, [[t, CAR.a], [-t, CAR.a], [t, -CAR.b], [-t, -CAR.b]].reduce((q, [l, f]) => { const at = T.locate(...world(l, f)), a = Math.abs(at.d) - T.HALF; return q + (a > 0 && a < T.KERB ? T.kerbAt(at.s, at.d) * .5 : 0); }, 0));
