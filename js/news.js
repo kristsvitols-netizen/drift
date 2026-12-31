@@ -2,6 +2,7 @@
 // and lights up for players who have not seen it yet.
 export const NEWS = [
   { id: 35, date: '31 December 2026', items: ['The small map turns with you: ahead is always up, and it shows more of what is near', 'Coffee run: the next checkpoint blinks, on the road and on the small map'] },
+  { id: 34, date: '31 December 2026', items: ['The announcer has a new voice: faster, higher and a lot more excited'] },
   { id: 33, date: '31 December 2026', items: ['The game has a new name: Rocket Racing. The link, your records and your settings stay the same'] },
   { id: 32, date: '31 December 2026', items: ['Tyres you can hear: a low moan warns you just before the grip is gone, then the squeal, then the roar of a full slide. The loaded side is louder', 'Crashes with weight: a deep thud, folding metal, falling bits and glass. Barriers ring, concrete cracks and trees splinter', 'Scraping along a barrier, landing after a jump and stones under the floor sound new too'] },
   { id: 31, date: '30 December 2026', items: ['New engine sound, in the spirit of the street racing games of the 2000s: every car has its own engine, from the howling straight six of the BMWs to the hoarse four of the rallycross car', 'Turbo whistle and a blow-off valve when you lift or change gear. The flames and pops from the exhaust are still there'] },
