@@ -1,4 +1,4 @@
-# E46 Compact city drift
+# Rocket Racing
 
 A 3D drift game for the browser. No build step.
 
