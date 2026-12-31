@@ -115,8 +115,10 @@ export function createFlow(game) {
   // The roll of maps: the arrows and the wheel move it, and it goes round at the ends. A map is chosen by its card.
   const roll = $('maps'), glide = left => roll.scrollTo({ left, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   function showCard() { const b = roll.querySelector('[aria-pressed=true]'); if (b && roll.clientWidth && (b.offsetLeft < roll.scrollLeft - 2 || b.offsetLeft + b.offsetWidth > roll.scrollLeft + roll.clientWidth + 2)) glide(b.offsetLeft); }
-  for (const [id, by] of [['map-prev', -1], ['map-next', 1]]) $(id).addEventListener('click', () => { const end = roll.scrollWidth - roll.clientWidth, at = roll.scrollLeft; glide(by > 0 && at > end - 4 ? 0 : by < 0 && at < 4 ? end : at + by * (roll.clientWidth + 8)); });
-  roll.addEventListener('wheel', e => { if (Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return; e.preventDefault(); if (Math.abs(e.deltaY) < 4 || e.timeStamp - rolled < 260) return; rolled = e.timeStamp; glide(roll.scrollLeft + Math.sign(e.deltaY) * (roll.clientWidth / 2 + 4)); }, { passive: false });
+  for (const [id, by] of [['map-prev', -1], ['map-next', 1]]) $(id).addEventListener('click', () => { const end = roll.scrollWidth - roll.clientWidth, at = roll.scrollLeft; glide(by > 0 && at > end - 4 ? 0 : by < 0 && at < 4 ? end : at + by * (roll.clientWidth + 6)); });
+  // Once the mouse has left the roll for a while, the chosen map comes back into sight.
+  let back; $('roll').addEventListener('pointerenter', () => clearTimeout(back)); $('roll').addEventListener('pointerleave', e => { clearTimeout(back); if (e.pointerType === 'mouse') back = setTimeout(showCard, 4000); });
+  roll.addEventListener('wheel', e => { if (Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return; e.preventDefault(); if (Math.abs(e.deltaY) < 4 || e.timeStamp - rolled < 260) return; rolled = e.timeStamp; glide(roll.scrollLeft + Math.sign(e.deltaY) * (roll.clientWidth / 4 + 1.5)); }, { passive: false });
   $('maps').addEventListener('click', async e => { const b = e.target.closest('button'); if (b) { await game.useMap(b.dataset.map); cards(); } });
 
   // ---------- A round ----------

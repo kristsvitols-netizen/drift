@@ -532,11 +532,21 @@ function drawMap() {
 function lapEvent(e) { if (e === 'best') board.add('laps', mapId, carId); if (e && flow.over) return; if (!together.racing && (e === 'best' || e === 'lap')) sound?.cheer(nearCrowd() * (e === 'best' ? 1 : .5)); if (!together.racing && flow.lap(e, laps.last)) return; if (together.racing) { if (e === 'best' || e === 'lap') sound?.lap(e === 'best'); together.lap(e); return; } if (e === 'best' || e === 'lap') sound?.lap(e === 'best'); if (e === 'best') note(`Best lap ${clockText(laps.best)}`, 3500); else if (e === 'lap') note(`Lap ${clockText(laps.last)}, ${(laps.last - laps.best).toFixed(2)} s behind your best`, 3500); else if (e === 'start') note(!laps.on ? 'Lap started' : laps.rival ? `Chase ${laps.rival.name}` : laps.best ? 'Chase your best lap' : 'Lap started. Follow the ghost car', 2200); }
 function showLap(force) { if (!laps) return; if (force) shown.lap = shown.best = null; text('lap-time', laps.time === null ? '0:00.00' : clockText(laps.time)); const d = laps.gain; text('lap-gain', d === null ? '' : `${d < 0 ? '−' : '+'}${Math.abs(d).toFixed(1)}`); $('lap-gain').classList.toggle('slow', d > 0); text('lap-best', laps.rival ? `${laps.rival.name} ${clockText(laps.rival.time)}` : laps.best ? 'Best ' + clockText(laps.best) : 'Cross the line to start a lap'); }
 // The start screen: the camera sways a little, the car stands still with its lights on.
+// On the start screen the camera tips down until the whole car stands above the bar, whatever the shape of the window.
+const corner = new THREE.Vector3();
+function liftCar(c) {
+  const menu = document.getElementById('menu'), bar = document.getElementById('roll'), { half, front, back } = CARS[carId].size; if (!menu.clientHeight) return;
+  let low = 1; camera.updateMatrixWorld();
+  for (const f of [front, back]) for (const s of [half, -half]) low = Math.min(low, corner.set(c.x + Math.sin(c.h) * f + Math.cos(c.h) * s, 0, c.z + Math.cos(c.h) * f - Math.sin(c.h) * s).project(camera).y);
+  const want = 1 - 2 * (bar.offsetTop - 16) / menu.clientHeight, t = Math.tan(camera.fov * Math.PI / 360);
+  if (want > low) camera.rotateX(Math.atan(low * t) - Math.atan(want * t));
+}
 function drawHome(dt) {
   const middle = 1;
   look += calmMotion ? 0 : dt; const [ex, ey, ez] = HOME.eye, a = Math.sin(look * .13) * .9, wide = camera.aspect > 1.1, c = HOME.car;
   { const f = 56 - 10 * middle; if (Math.abs(camera.fov - f) > .02) { camera.fov = f; camera.updateProjectionMatrix(); } }
   if (wide) { camera.position.set(ex + a, ey + Math.sin(look * .09) * .12, ez); camera.lookAt(HOME.look[0] + a * .3 + middle * 14, HOME.look[1] - middle * 4.6, HOME.look[2]); } else { camera.position.set(c.x - 1 + a, 1.6, c.z + 8.5); camera.lookAt(c.x, .5, c.z); }
+  liftCar(c);
   model.glow.value += -model.glow.value * Math.min(1, dt * 9); model.update?.(dt); together.update(dt, () => {}); for (const o of together.others) if (o.model) o.model.car.visible = false;
   sound?.evening(dt); reflections.update(); graphics.render(dt, { car: { h: c.h }, carObject: model.car, box: CARS[carId].box, lights: 1 });
 }
