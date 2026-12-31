@@ -6,6 +6,7 @@ import { COPPER, logoLine, paint } from './brand.js';
 import { XS, ZS, KERB, ROUND, groundY } from './city-plan.js';
 
 const { hypot, abs, min, max, atan2, sin, cos, sign, PI } = Math, $ = id => document.getElementById(id);
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const CUPS = 3, NEAR = 6.5, SLOW = 7, START = 25;      // cups on a tray, metres from the middle of a ring, metres a second to hand over, seconds on the clock
 const STAND = { x: -97, z: -34.2 }, HOME = { name: 'Rocket Bean', x: STAND.x, z: -41.6 };
 // Who orders: the name on a shop sign (its place in SIGNS) and roughly where that sign hangs. The nearest sign with the name is taken.
@@ -29,7 +30,7 @@ function marker(colour) {
   const ring = glow(new THREE.RingGeometry(NEAR - .5, NEAR, 64).rotateX(-PI / 2).translate(0, .05, 0), .95, { polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }); ring.userData.ground = true;
   const wall = new THREE.CylinderGeometry(NEAR - .2, NEAR - .2, 9, 48, 8, true).translate(0, 4.5, 0), c = [], y = wall.attributes.position; for (let i = 0; i < y.count; i++) c.push(1, 1, 1, (1 - y.getY(i) / 9) ** 2); wall.setAttribute('color', new THREE.Float32BufferAttribute(c, 4));
   const light = glow(wall, .32, { vertexColors: true, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
-  const cup = new THREE.Mesh(cupGeometry(), cupMaterial); cup.scale.setScalar(1.9); for (const o of [ring, light]) o.renderOrder = 2; group.add(ring, light, cup); group.visible = false; return { group, cup };
+  const cup = new THREE.Mesh(cupGeometry(), cupMaterial); cup.scale.setScalar(1.9); for (const o of [ring, light]) o.renderOrder = 2; group.add(ring, light, cup); group.visible = false; return { group, cup, ring, light };
 }
 // The Rocket Bean stand on the pavement: part of the city in every mode. Adds what the car can hit to `boxes`.
 export function coffeeStand(group, boxes) {
@@ -67,6 +68,9 @@ export function createCoffee(game) {
   }
   // The nearest place to go. It changes only when another one is clearly nearer, so that the arrow doesn't flicker.
   function choose(c) { const list = wantsHome() ? [HOME] : orders, near = list.reduce((a, b) => blocksAway(b, c) < blocksAway(a, c) ? b : a); if (!list.includes(aim) || blocksAway(near, c) < blocksAway(aim, c) - 15) aim = near; }
+  // The next checkpoint blinks, a little faster than once a second, and its light stands taller than the others.
+  const lit = () => calm ? 1 : .5 + .5 * sin(turn * 8);
+  function blink() { const b = lit(); [...marks.map((m, k) => [m, orders[k]]), [homeMark, HOME]].forEach(([m, o]) => { const next = !!aim && o === aim; m.ring.material.opacity = next ? .15 + .85 * b : .55; m.light.material.opacity = next ? .06 + .54 * b : .16; m.light.scale.y = next ? 2.4 : 1; m.cup.scale.setScalar(next ? 1.9 + .35 * b : 1.6); }); }
   function tell(c, speed) {
     const d = hypot(aim.x - c.x, aim.z - c.z), inside = d < NEAR && speed > SLOW; put('coffee-to', aim.name); put('coffee-far', inside ? 'Slow down!' : `${Math.round(d)} m`); const pct = Math.round(full * 100);
     put('coffee-cups', full <= 0 ? 'Spilled. Fetch new coffee' : orders.length ? `${orders.length} ${orders.length === 1 ? 'cup' : 'cups'}, ${pct}% full` : 'Tray empty. Fetch three more'); if (shown.full !== pct) { shown.full = pct; $('coffee-full').style.transform = `scaleX(${orders.length ? pct / 100 : 0})`; $('coffee').classList.toggle('low', pct < 50); }
@@ -77,9 +81,10 @@ export function createCoffee(game) {
     orders = orders.filter(q => q !== o); game.sound()?.lap(!!stop);
     game.note(`${o.name}: +${pay} €${stop ? ', slide stop' : ''}${slide ? `${stop ? ' and' : ','} sideways on the way` : ''}. +${Math.round(o.time)} s`, 2800); if (!orders.length) full = 1; place();
   }
+  const dot = (o, colour) => o === aim ? [o.x, o.z, colour, lit()] : [o.x, o.z, colour];
   return {
     get on() { return on; }, get left() { return left; }, get money() { return money; }, get stats() { return stats; }, get orders() { return orders; }, get aim() { return aim; }, get full() { return full; }, home: HOME,
-    start(c) { build(); shops = addresses(game.city.signs); on = true; full = 1; left = START; money = tray = mark = 0; aim = null; slid = beep = 9; last = []; stats = { cups: 0, tips: 0, stops: 0, spilled: 0 }; orders = fresh(); carry(); place(); choose(c); tell(c, 0); $('coffee').hidden = false; },
+    start(c) { build(); shops = addresses(game.city.signs); on = true; full = 1; left = START; money = tray = mark = 0; aim = null; slid = beep = 9; last = []; stats = { cups: 0, tips: 0, stops: 0, spilled: 0 }; orders = fresh(); carry(); place(); choose(c); tell(c, 0); blink(); $('coffee').hidden = false; },
     stop() { if (!on) return; on = false; place(); $('coffee').hidden = true; },
     crash(v) { if (!on || !orders.length || full <= 0 || v < 2.5) return; const was = full; full = max(0, full - min(.6, (v - 1.5) * .05)); if (full < .05) full = 0; stats.spilled += was - full; if (full <= 0) game.note('All the coffee is spilled. Fetch new cups at Rocket Bean', 3000); place(); },
     // Back on the road with the nose towards the next customer, five seconds later.
@@ -96,8 +101,8 @@ export function createCoffee(game) {
         if (full > 0) { const o = orders.find(q => hypot(q.x - c.x, q.z - c.z) < NEAR); if (o) deliver(o, points); }
         if (hypot(HOME.x - c.x, HOME.z - c.z) < NEAR && (wantsHome() || full < .7)) { if (!orders.length) { orders = fresh(); game.note(`Three cups for ${orders.map(o => o.name).join(', ')}`, 3500); } else game.note('Cups filled up', 2000); full = 1; game.sound()?.lap(false); place(); }
       }
-      choose(c); tell(c, speed); turn += dt; for (const m of [...marks, homeMark]) { m.cup.rotation.y = turn * 1.4; m.cup.position.y = 2.6 + sin(turn * 2) * .2; } load.rotation.set(-c.ax * .008, 0, max(-.25, min(.25, c.ay * .018))); return true;
+      choose(c); tell(c, speed); turn += dt; blink(); for (const m of [...marks, homeMark]) { m.cup.rotation.y = turn * 1.4; m.cup.position.y = 2.6 + sin(turn * 2) * .2; } load.rotation.set(-c.ax * .008, 0, max(-.25, min(.25, c.ay * .018))); return true;
     },
-    dots() { return on ? [...(full > 0 ? orders.map(o => [o.x, o.z, '#5dffa6']) : []), ...(wantsHome() || full < .7 ? [[HOME.x, HOME.z, '#ff9a5c']] : [])] : []; },
+    dots() { return on ? [...(full > 0 ? orders.map(o => dot(o, '#5dffa6')) : []), ...(wantsHome() || full < .7 ? [dot(HOME, '#ff9a5c')] : [])] : []; },
   };
 }
