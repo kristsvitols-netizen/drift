@@ -1,6 +1,7 @@
 // What changed, newest first. Add an entry with every update: the start screen shows the first one's date,
 // and lights up for players who have not seen it yet.
 export const NEWS = [
+  { id: 33, date: '31 December 2026', items: ['The game has a new name: Rocket Racing. The link, your records and your settings stay the same'] },
   { id: 30, date: '30 December 2026', items: ['Better trees: airy pines at Biķernieki, and leafy crowns with real twigs in the city, in Riga and on the race tracks', 'The trees move in the wind, and their shadows with them'] },
   { id: 29, date: '30 December 2026', items: ['The cars look better up close: metallic flake in the paint, lamps with real depth and brighter light at night', 'Brake discs glow after hard stops', 'The car gets dirty as you drive: road film, mud, gravel dust or snow. Stop and press H to wash it'] },
   { id: 28, date: '30 December 2026', items: ['The red VW T2 bus drives like the real one: 70 horsepower, four gears, 0 to 100 km/h in 22 seconds, soft springs and the engine in the tail', 'The Ford Tourneo Connect too: 114 horsepower, front-wheel drive, 0 to 100 km/h in 12 seconds. Both have their own driving line and medals, and their older, faster laps no longer count', 'Crashes: a hard hit stops the car instead of throwing it back, and sounds louder than the engine. Scraping along a wall can be heard', 'Air drag slows every car at high speed'] },

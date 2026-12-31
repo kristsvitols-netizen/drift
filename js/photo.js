@@ -60,7 +60,7 @@ export function createPhoto(game) {
     try {
       place(); const canvas = graphics.shoot(wide(), options()); dirty = true;
       const blob = await new Promise((yes, no) => canvas.toBlob(b => b ? yes(b) : no(new Error('No picture')), 'image/jpeg', .93)), d = new Date(), two = n => String(n).padStart(2, '0');
-      const filename = `drift-${game.name()}-${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}.jpg`;
+      const filename = `rocket-racing-${game.name()}-${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}.jpg`;
       if (asked && !saver) await Promise.race([asked, new Promise(r => setTimeout(r, 1200))]);
       if (saver) {
         try { await saver.save({ filename, data: blob }); game.note('Picture saved', 2500); }
