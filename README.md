@@ -10,3 +10,5 @@ Keys: WASD or arrows drive, Space handbrake, Shift or E clutch, V change car, F 
 The Riga streets map (`js/riga-data.js`) is made from Overture Maps data, which comes from OpenStreetMap: © OpenStreetMap contributors, Open Database License. The looks of the known houses are in `js/riga-looks.js`, by street and number; the photographs they follow are listed in [PHOTOS.md](PHOTOS.md). After changing its route, run `node tools/find-line.mjs riga` and `node tools/make-outlines.mjs` again.
 
 The Biķernieki map (`js/bikernieki-data.js`) is the big combined lap from OpenStreetMap: © OpenStreetMap contributors, Open Database License. The map data only says where the road climbs and falls, so the heights are estimates, and the road is 14 m wide to leave room for drifting. After changing it, run `node tools/find-line.mjs bikernieki > js/line-bikernieki.js` and `node tools/make-outlines.mjs > js/maps-info.js` again.
+
+The ash, oak and birch trees (`js/tree-shapes.js`) are skeletons grown by [EZ-Tree](https://github.com/dgreenheck/ez-tree) (MIT) and slimmed down; `tools/make-tree-shapes.mjs` says how to make them again. The game itself does not need EZ-Tree.
