@@ -1,7 +1,7 @@
 // What changed, newest first. Add an entry with every update: the start screen shows the first one's date,
 // and lights up for players who have not seen it yet.
 export const NEWS = [
-  { id: 37, date: '1 January 2027', items: ['Riga: ash, oak and birch trees now stand among the old ones, so the streets look less alike'] },
+  { id: 40, date: '1 January 2027', items: ['Riga: ash, oak and birch trees now stand among the old ones, so the streets look less alike'] },
   { id: 36, date: '31 December 2026', items: ['Start screen: the whole car is in view in any window, four maps are in sight at once, and all buttons are smaller'] },
   { id: 35, date: '31 December 2026', items: ['The small map turns with you: ahead is always up, and it shows more of what is near', 'Coffee run: the next checkpoint blinks, on the road and on the small map'] },
   { id: 34, date: '31 December 2026', items: ['The announcer has a new voice: faster, higher and a lot more excited'] },
