@@ -39,6 +39,10 @@ const E46 = { ...CAR }, SPECS = {
   e36: { ...E46, mass: 1430, inertia: 2300, a: 1.31, b: 1.39, cgHeight: 0.52, wheelR: 0.317, track: 1.43, engine: 1.06, gripR: 1.02, calm: 3300, catchPull: 18000, half: 0.85, front: 2.11, back: -2.32 },
   // A rallycross car: 600 horsepower, four driven wheels, short gears and tyres for asphalt and gravel.
   rx: { ...E46, mass: 1300, inertia: 1900, a: 1.2, b: 1.33, cgHeight: 0.44, wheelR: 0.325, track: 1.66, engine: 2.05, awd: true, rearShare: 0.66, vector: 10000, gears: [3.3, 2.35, 1.78, 1.4, 1.12], finalDrive: 4.1, gripF: 1.3, gripR: 1.25, slideR: 0.88, calm: 2600, reachLow: 27, reachHigh: 8.5, catchAt: 40, catchPull: 24000, half: 0.93, front: 1.98, back: -2.02 },
+// Volkswagen ID. Buzz Cargo Pro, electric: 286 PS and 560 Nm at the rear wheels, one gear. Volkswagen: 0-100 km/h in 7.0 s, 160 km/h. The battery in the floor keeps its weight low.
+  buzz: { ...E46, mass: 2380, inertia: 4300, a: 1.485, b: 1.485, cg: -0.05, cgHeight: 0.56, wheelR: 0.365, track: 1.67, engine: 1 / DEFAULT_TUNE.power, electric: true, slip: 0,
+    curve: [[0, 560], [3550, 560], [4500, 440], [6000, 330], [8000, 246], [10000, 196], [11700, 160]], idle: 0, redline: 11700, gears: [10], reverse: 10, finalDrive: 1, loss: 0.93, braking: 1.3, snap: 620, shiftTime: 0.1,
+    air: 0.52, roll: 240, gripF: 0.94, gripR: 0.98, slideR: 0.8, peakF: 0.15, peakR: 0.13, inline: 1.5, calm: 3600, reachLow: 23, reachHigh: 6, hurry: 4.6, catchPull: 26000, sway: 1.15, half: 0.98, front: 2.3, back: -2.39 },
 // Volkswagen T2 with the 2 litre engine in the tail, 70 PS, 4 gears. auto motor und sport: 573 kg on the front wheels and 806 on the back ones, 140 Nm at 2800 rpm,
   // 0-100 km/h in 22.3 s, 127 km/h, 47.5 m to stop from 100, gears 3.78, 2.06, 1.26, 0.88 and 4.57. A driver of 75 kg is added.
   t2: { ...E46, mass: 1454, inertia: 2600, a: 1.13, b: 1.27, cg: -0.27, cgHeight: 0.72, wheelR: 0.325, track: 1.405, engine: 1 / DEFAULT_TUNE.power,
@@ -126,7 +130,7 @@ export function step(c, input, dt, tune = DEFAULT_TUNE) {
   if (clutch && !slipping) c.kick = 0;
   c.loose = slipping && speed > 5 ? 0.5 : Math.max(0, c.loose - dt);         // the shock breaks the driven tyres loose for a moment
   const freeRpm = P.idle + c.throttle * (P.redline - P.idle - 350);
-  const rpmTarget = clutch ? Math.max(rawRpm, P.idle + c.throttle * 1900) : c.shift > 0 && !input.clutch && !input.hand ? Math.max(rawRpm, P.idle) : freeRpm;     // between gears the driver matches the revs
+  const rpmTarget = clutch ? Math.max(rawRpm, P.idle + c.throttle * (P.slip ?? 1900)) : c.shift > 0 && !input.clutch && !input.hand ? Math.max(rawRpm, P.idle) : freeRpm;     // between gears the driver matches the revs
   if (slipping) c.rpm -= (15500 - 5000 * c.throttle) * dt; else c.rpm += (Math.min(rpmTarget, P.redline + 100) - c.rpm) * Math.min(1, dt * (clutch ? 30 : 9));
   c.cut = rawRpm > P.redline;
 

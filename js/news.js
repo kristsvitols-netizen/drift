@@ -2,6 +2,9 @@
 // and lights up for players who have not seen it yet.
 export const NEWS = [
   { id: 40, date: '1 January 2027', items: ['Riga: ash, oak and birch trees now stand among the old ones, so the streets look less alike'] },
+  { id: 39, date: '31 December 2026', items: ['Derby arena: four giant Kalerm X460 coffee machines. Drive into one and it blows up in flames and black smoke, takes the boxes and rivals around it along, and brings 150 points. The orange dots on the small map show them', 'Two filling stations beside the arena, Virši-A on one side and Circle K on the other', 'The gate of the arena is at the front of the roastery now'] },
+  { id: 38, date: '31 December 2026', items: ['Driving on dirt sounds like dirt: the ground drums under the car, the tyres crunch and dig in when you slide, and wheels thump into the ruts. In the derby arena and on the gravel of Biķernieki RX; gravel traps sound new too'] },
+  { id: 37, date: '31 December 2026', items: ['New car: a white VW ID. Buzz Cargo with the Rocket Bean logo. Electric, 286 horsepower on the rear wheels, one gear and no exhaust. Its two rear doors fly open in a crash', 'The derby arena is three times as big, with the Rocket Bean roastery in the middle: drive in through the gates in front, at the back or on the right', 'New game type, Derby, on every map: 90 seconds with stacks of boxes along the way and three rivals after you'] },
   { id: 36, date: '31 December 2026', items: ['Start screen: the whole car is in view in any window, four maps are in sight at once, and all buttons are smaller'] },
   { id: 35, date: '31 December 2026', items: ['The small map turns with you: ahead is always up, and it shows more of what is near', 'Coffee run: the next checkpoint blinks, on the road and on the small map'] },
   { id: 34, date: '31 December 2026', items: ['The announcer has a new voice: faster, higher and a lot more excited'] },
