@@ -302,10 +302,14 @@ export function trafficCones(count) {
   return coneMesh;
 }
 
-export function buildTrees(scene, trees, { random: rnd = cityRandom, ground = groundY, hue = [.08, .15, .55, .30], shared = {} } = {}) {
-  const { crown: geo, wood, mat, shade, bark } = shared.made ??= treeParts(rnd), at = new THREE.Object3D(), col = new THREE.Color(), crown = new THREE.InstancedMesh(geo, mat, trees.length), trunk = new THREE.InstancedMesh(wood, bark, trees.length);
-  trees.forEach(([x, z, s, r], i) => { const w = s * (.94 + ((r * 11) % 1) * .16); at.position.set(x, ground(x, z), z); at.rotation.set(0, r, 0); at.scale.set(w, s * (1.06 + ((r * 5) % 1) * .16), w); at.updateMatrix(); crown.setMatrixAt(i, at.matrix); trunk.setMatrixAt(i, at.matrix); crown.setColorAt(i, col.setHSL(hue[0] + ((r * 7) % 1) * hue[1], hue[2], hue[3])); });
-  crown.customDepthMaterial = shade; for (const m of [crown, trunk]) { m.castShadow = m.receiveShadow = true; scene.add(m); }
+// `kinds`: other trees to mix in, from treeKinds() in js/tree-kinds.js. Which tree stands where follows from the way it is turned.
+export function buildTrees(scene, trees, { random: rnd = cityRandom, ground = groundY, hue = [.08, .15, .55, .30], shared = {}, kinds = [] } = {}) {
+  const all = [Object.assign(shared.made ??= treeParts(rnd), { hue }), ...kinds], at = new THREE.Object3D(), col = new THREE.Color();
+  all.forEach(({ crown: geo, wood, mat, shade, bark, hue }, k) => {
+    const mine = trees.filter(t => Math.floor((t[3] * 13) % 1 * all.length) === k); if (!mine.length) return; const crown = new THREE.InstancedMesh(geo, mat, mine.length), trunk = new THREE.InstancedMesh(wood, bark, mine.length);
+    mine.forEach(([x, z, s, r], i) => { const w = s * (.94 + ((r * 11) % 1) * .16); at.position.set(x, ground(x, z), z); at.rotation.set(0, r, 0); at.scale.set(w, s * (1.06 + ((r * 5) % 1) * .16), w); at.updateMatrix(); crown.setMatrixAt(i, at.matrix); trunk.setMatrixAt(i, at.matrix); crown.setColorAt(i, col.setHSL(hue[0] + ((r * 7) % 1) * hue[1], hue[2], hue[3])); });
+    crown.customDepthMaterial = shade; for (const m of [crown, trunk]) { m.castShadow = m.receiveShadow = true; scene.add(m); }
+  });
 }
 // The crown and trunk all trees of one map share: limbs that fork from the trunk, each ending in a cloud of leafy twigs.
 function treeParts(rnd) {

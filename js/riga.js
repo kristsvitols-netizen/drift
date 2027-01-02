@@ -9,6 +9,7 @@ import { ROAD, PAVE, GREEN, RAIL, RAILBED, FAR, STREETS, NUMBERS } from './riga-
 import { LOOKS } from './riga-looks.js';
 import { gable, bay, tower, dormers } from './riga-fronts.js';
 import * as plan from './riga-plan.js';
+import { treeKinds } from './tree-kinds.js';
 import { rnd } from './maths.js';
 
 const { HALF, KERB, OPEN, LEN, START, N, DS, PATH, SPAWN, BOUNDS, houses, sides, pathAt, dirAt, beside, bendAt, edgeAt, housedAt, outside, offRoad, groundY, twin } = plan;
@@ -188,10 +189,10 @@ export async function buildRiga(group, { groundMaterial, pavementMaterial }) {
     plate(cloth, 11, 1.55, x, 6.5, z, h); const back = plate(cloth, 11, 1.55, x + tx * .04, 6.5, z + tz * .04, h + Math.PI); back.castShadow = false; }
 
   // ---------- Meshes ----------
-  const facade = facadeMaterial(), solidMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .85 }), flatMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .8, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), glowMat = new THREE.MeshBasicMaterial({ vertexColors: true }), shared = {}, treeRandom = rnd(77);
+  const facade = facadeMaterial(), solidMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .85 }), flatMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .8, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), glowMat = new THREE.MeshBasicMaterial({ vertexColors: true }), shared = {}, kinds = treeKinds(), treeRandom = rnd(77);
   for (const T of tiles.values()) {
     if (T.walls.p.length) mesh(T.walls.geometry(), facade, { cast: true }); if (T.solid.count) mesh(T.solid.geometry(), solidMat, { cast: true }); if (T.flat.count) mesh(T.flat.geometry(), flatMat, { ground: true }); if (T.glow.count) mesh(T.glow.geometry(), glowMat, { receive: false });
-    if (T.trees.length) buildTrees(group, T.trees, { random: treeRandom, ground: groundY, hue: [.17, .10, .42, .20], shared }); if (T.cars.length) buildParked(group, T.cars, groundY); await pause();
+    if (T.trees.length) buildTrees(group, T.trees, { random: treeRandom, ground: groundY, hue: [.17, .10, .42, .20], shared, kinds }); if (T.cars.length) buildParked(group, T.cars, groundY); await pause();
   }
   mesh(signGeometry(signs), signMaterial(), { receive: false }); if (balconies.length) buildBalconies(group, balconies);
   // Cones on the outside of the sharp corners.
