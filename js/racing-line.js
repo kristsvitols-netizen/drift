@@ -22,6 +22,7 @@ export const SKILL = {
 // The two vans corner, brake and pull less than the cars those numbers are for. Shares of `grip` and `brake`; `launch` and `power` as above, per kilogram; `air` and `roll` hold the van back.
 export const VANS = {
   tourneo: { grip: .91, brake: 1, launch: 3.8, power: 50, air: .45 / 1542, roll: .11 },
+  buzz: { grip: .93, brake: .95, launch: 5, power: 82, air: .52 / 2380, roll: .10 },
   t2: { grip: .72, brake: .95, launch: 3.6, power: 31.5, air: .72 / 1454, roll: .14 },
 };
 export function skillOf(name, track, car) {

@@ -10,15 +10,15 @@ const W = 25, EAVES = 10.4, RIDGE = 16.6, PEAK = 13, WARM = '#ffb566', DEEP = 44
 export const HOME = { car: { x: -10.9, z: 28.8, h: -1.0 }, eye: [-16, 1.5, 37], look: [-10.4, 5.2, 0] };
 
 let seed = 46; const R = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-const gable = x => x < PEAK ? EAVES + (RIDGE - EAVES) * Math.max(0, x) / PEAK : EAVES + (RIDGE - EAVES) * Math.max(0, W - x) / (W - PEAK);
+export const gable = x => x < PEAK ? EAVES + (RIDGE - EAVES) * Math.max(0, x) / PEAK : EAVES + (RIDGE - EAVES) * Math.max(0, W - x) / (W - PEAK);
 
 // A wall drawn twice: what it looks like in daylight, and what shines by itself (windows, lamps on the brick, the sign).
-function wall(w, h, px, hue, draw, { gloss = .85 } = {}) {
+export function wall(w, h, px, hue, draw, { gloss = .85, stain = .16 } = {}) {
   const make = () => { const c = document.createElement('canvas'); c.width = Math.round(w * px); c.height = Math.round(h * px); const g = c.getContext('2d'); g.setTransform(px, 0, 0, -px, 0, c.height); return [c, g]; }, [a, g] = make(), [b, e] = make();
   // Bricks 25 by 8 cm, every one a little different.
   g.fillStyle = hue(.5); g.fillRect(0, 0, w, h);
   for (let r = 0, y = 0; y < h; y += .083, r++) for (let x = r % 2 ? -.13 : 0; x < w; x += .26) { g.fillStyle = hue(R()); g.fillRect(x, y, .245, .068); }
-  g.globalAlpha = .16; for (let i = 0; i < w * h * .25; i++) { g.fillStyle = R() < .6 ? '#000' : '#c9a27a'; const s = .4 + R() * 2.2; g.beginPath(); g.ellipse(R() * w, R() * h, s, s * (.4 + R()), 0, 0, 7); g.fill(); } g.globalAlpha = 1;
+  g.globalAlpha = stain; for (let i = 0; i < w * h * .25; i++) { g.fillStyle = R() < .6 ? '#000' : '#c9a27a'; const s = .4 + R() * 2.2; g.beginPath(); g.ellipse(R() * w, R() * h, s, s * (.4 + R()), 0, 0, 7); g.fill(); } g.globalAlpha = 1;
   e.fillStyle = '#000'; e.fillRect(0, 0, w, h);
   // Light that runs over the brick: the brick itself, brightened where the lamp reaches.
   const wash = (shape, strength = 1) => { const [m, q] = make(); q.save(); q.setTransform(1, 0, 0, 1, 0, 0); q.drawImage(a, 0, 0); q.restore(); q.globalCompositeOperation = 'multiply'; q.fillStyle = WARM; q.fillRect(0, 0, w, h); const [n, l] = make(); shape(l); q.globalCompositeOperation = 'destination-in'; q.save(); q.setTransform(1, 0, 0, 1, 0, 0); q.drawImage(n, 0, 0); q.restore(); e.save(); e.globalCompositeOperation = 'lighter'; e.globalAlpha = strength; e.setTransform(1, 0, 0, 1, 0, 0); e.drawImage(m, 0, 0); e.restore(); };
@@ -28,7 +28,7 @@ function wall(w, h, px, hue, draw, { gloss = .85 } = {}) {
   return new THREE.MeshStandardMaterial({ map: tex(a), emissive: 0xffffff, emissiveMap: tex(b), emissiveIntensity: 1.5, roughness: gloss });
 }
 // A tall factory window with a flat arch, small panes and a dim room behind it.
-function pane(g, e, x, y, w, h, { arch = .28, cols = 4, light = .5, door = false } = {}) {
+export function pane(g, e, x, y, w, h, { arch = .28, cols = 4, light = .5, door = false } = {}) {
   const shape = (c, o = 0) => { c.beginPath(); c.moveTo(x - o, y); c.lineTo(x + w + o, y); c.lineTo(x + w + o, y + h - arch); c.quadraticCurveTo(x + w / 2, y + h + arch + o * 2, x - o, y + h - arch); c.closePath(); };
   g.save(); shape(g, .16); g.fillStyle = '#3a2a20'; g.fill(); shape(g); g.fillStyle = '#0a0d10'; g.fill(); g.restore();
   e.save(); shape(e); e.clip(); const q = e.createLinearGradient(0, y, 0, y + h); q.addColorStop(0, `rgba(255,186,110,${light * 1.1})`); q.addColorStop(.4, `rgba(205,170,130,${light * .62})`); q.addColorStop(1, `rgba(120,135,150,${light * .5})`); e.fillStyle = '#000'; e.fillRect(x, y, w, h + 1); e.fillStyle = q; e.fillRect(x, y, w, h + 1);

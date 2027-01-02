@@ -22,6 +22,7 @@ export const MOTORS = {
   // Air-cooled flat four: two cylinders on a short pipe and two on a long one, so it putters.
   t2: { fire: [1, .52, .9, .46], late: [0, .09, -.02, .11], rasp: .3, drive: 1.9, edge: 2, pipes: [[.0095, -.4], [.0041, .34]], pitch: 1, body: [[95, 1, 5], [210, 1.4, 5], [480, 1.6, 5], [1050, 1.4, 3]], real: .16, turbo: 0, valve: 0, flutter: 0, top: .62 },
 };
+MOTORS.buzz = { electric: true, fire: [1], pitch: 1, body: [[180, .9, 3], [900, 1, 3], [2400, 1.2, 4], [4200, 1.4, 3], [1500, 1, 0]], real: 0, turbo: 0, valve: 0, flutter: 0, top: 1 };
 export const strokes = (m, rpm) => rpm / 120 * m.fire.length * m.pitch;       // firings a second
 
 function loop(m, rpm, on, top) {
@@ -44,7 +45,16 @@ function loop(m, rpm, on, top) {
   const top1 = biquad('high', 1100), top2 = biquad('low', 7500), edge = on ? m.edge * (.7 + .5 * rev) : m.edge * .3; filterLoop(out, x => { const y = dc(x); return y + Math.tanh(top2(top1(y)) * 3) * edge * .5; }); return { rpm: cycles / n * RATE * 120 / m.pitch, data: setLoudness(out, .2), rate: RATE };
 }
 // The work in small pieces: each one adds a loop to `into`, which has a list for on the gas and one for off it.
+// An electric motor: the magnets and the gear teeth sing far above the turning of the shaft, in step with it. At 6600 the shaft really turns 11700 times a minute.
+function whirr(rpm, on) {
+  const hz = rpm / 60 * 1.77, turns = Math.max(12, Math.round(1.1 * hz)), n = Math.round(turns / hz * RATE), out = new Float32Array(n), w = TAU * turns / n;
+  const tones = on ? [[1, .10], [4, .30], [8, .85], [12, .22], [16, .30], [23, .62], [24, .40], [36, .12], [46, .22], [48, .20]] : [[1, .10], [4, .22], [8, .42], [16, .16], [23, .55], [46, .16]];
+  for (const [k, a] of tones) { if (k * hz > RATE * .42) continue; const p = rnd() * TAU, beat = 1 + (rnd() * 3 | 0); for (let i = 0; i < n; i++) out[i] += a * Math.sin(w * k * i + p + .35 * Math.sin(w * i)) * (1 + .18 * Math.sin(TAU * beat * i / n)); }
+  const air = new Float32Array(n).map(noise), f = biquad('band', 700, .6), g = biquad('low', 5200); filterLoop(air, f); setLoudness(air, .16); filterLoop(out, g); setLoudness(out, .3); for (let i = 0; i < n; i++) out[i] = Math.tanh((out[i] + air[i]) * (on ? 1.7 : 1.1));
+  return { rpm: turns / n * RATE * 60 / 1.77, data: setLoudness(out, .2), rate: RATE };
+}
 export function motorJobs(m, redline, into) {
+  if (m.electric) return [[], []].flatMap((_, side) => [700, 1700, 3400, 6000].map((r, i) => () => { into[side][i] = whirr(r, !side); }));
   const at = f => 750 + (redline - 750) * f, on = [.05, .13, .23, .36, .52, .7, .88, 1.03], off = [.05, .15, .32, .55, .82];
   return [...on.map((f, i) => () => { into[0][i] = loop(m, at(f), true, redline); }), ...off.map((f, i) => () => { into[1][i] = loop(m, at(f), false, redline); })];
 }

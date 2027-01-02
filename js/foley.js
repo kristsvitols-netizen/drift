@@ -91,8 +91,50 @@ export function timber() {
 export function bumper() { const out = shot(.32), k = between(.85, 1.2); burst(out, 0, .004, .7, biquad('low', 5000)); ring(out, 0, [[96 * k, .045, 1], [214 * k, .032, .9], [437 * k, .022, .7], [812 * k, .014, .45], [1530 * k, .008, .3]], .7); ring(out, between(.02, .045), sheet(500, 1900, 3, .012), .3); return finish(out); }
 // The car comes down on its springs: a thud, the stops, and everything loose in the car.
 export function landing() { const out = boom(), n = shot(.62); for (let k = 0, t = .018; k < 7; k++) { ring(n, t, sheet(230, 1700, 4, .02), .5 * (1 - k / 9)); burst(n, t, .003, .3 * (1 - k / 8)); t += between(.022, .06); } for (let i = 0; i < out.length; i++) out[i] += n[i] * .4; return finish(out, .92, .12); }
-// A stone against the floor of the car.
-export function ping() { const out = shot(.13), hard = rnd(); burst(out, 0, .0012, .8); ring(out, 0, hard < .6 ? sheet(420, 1500, 4, .014) : sheet(1500, 4800, 4, .022), .6); return finish(out, .8, .03); }
+// A stone against the floor of the car: a dry tick and a dull knock of the sheet. It must not ring, or many of them sound like dripping water.
+export function ping() { const out = shot(.09), low = biquad('low', between(1800, 4200)); burst(out, 0, between(.0012, .003), 1, low); ring(out, 0, sheet(170, 900, 7, .006), .35); if (rnd() < .4) burst(out, between(.012, .03), .0015, .4, low); return finish(out, .8, .03, 1.6); }
+
+// An explosion: a crack that tears the air, a deep blow that sinks away, and a long rumble with pieces coming down.
+export function explosion() {
+  const out = shot(3.2), low = biquad('low', 260), mid = biquad('low', 1500), sub = biquad('low', 90), swell = wobble(3.2, 3, 14, 7), k = between(.9, 1.1); let p = 0;
+  for (let i = 0; i < out.length; i++) { const t = i / RATE, x = noise(); p += (26 + 88 * Math.exp(-t / .055)) * k / RATE; const crack = x * Math.exp(-t / .012) * 1.5 + mid(x) * Math.exp(-t / .11) * 2.4; out[i] = Math.tanh(crack + Math.sin(TAU * p) * Math.exp(-t / .42) * 1.7 + (low(x) * 5 + sub(x) * 7) * Math.exp(-t / .62) * Math.max(.2, 1 + .5 * swell(t))); }
+  for (let i = 0; i < 40; i++) { const t = between(.35, 2.6); ring(out, t, sheet(240, 2600, 4, .025), .11 * rnd() * (1 - t / 3.2)); burst(out, t, .004, .16 * rnd()); } return finish(out, .95, .6, 2.4);
+}
+// Fire afterwards: a soft roar and dry snaps.
+export function burning() {
+  const out = shot(6), a = biquad('band', 240, .7), b = biquad('band', 620, .8), flick = wobble(6, 3, 11, 9); for (let i = 0; i < out.length; i++) { const t = i / RATE, x = noise(); out[i] = (a(x) * 1.6 + b(x) * .7) * Math.max(.15, 1 + .6 * flick(t)) * Math.min(1, t / .5) * Math.min(1, (6 - t) / 2.5) * .4; }
+  for (let i = 0; i < 90; i++) { const t = between(.2, 5.4); burst(out, t, between(.0008, .003), .7 * rnd() ** 2 * Math.min(1, (6 - t) / 2.5), biquad('low', between(2200, 6500))); } return finish(out, .7, .5, 1.5);
+}
+
+// ---------- Dirt and gravel ----------
+// Crumbs that break under the tyre. Each is a speck of filtered noise with no pitch of its own; they come in clusters, a few loud and most of them faint.
+function crumbs(secs, perSecond, from, to, longest) {
+  const n = Math.round(secs * RATE), out = new Float32Array(n), dense = wobble(secs, 3, 17, 8);
+  for (let k = 0; k < perSecond * secs; k++) {
+    const at = rnd() * n | 0; if (rnd() > .5 + .45 * dense(at / RATE)) continue; const f = 2 * Math.sin(Math.PI * from * (to / from) ** rnd() / RATE), fade = between(.0008, longest) * RATE, a = .12 + rnd() ** 5 * 1.7, len = fade * 5 | 0; let l = 0, b = 0;
+    for (let j = 0; j < len; j++) { l += f * b; b += f * (noise() - l - 1.1 * b); out[(at + j) % n] += (b + l * .5) * a * Math.min(1, j / 6) * Math.exp(-j / fade); }
+  }
+  return out;
+}
+// Rolling over packed dirt: the ground drums low and unevenly through the car, and crumbs crunch under the tread.
+export function dirtLoop() {
+  const secs = 3.3, n = Math.round(secs * RATE), out = new Float32Array(n).map(noise), grit = crumbs(secs, 950, 260, 1900, .006), lump = wobble(secs, 3, 13, 9), rough = wobble(secs, 18, 46, 9), top = biquad('low', 3400);
+  filterLoop(out, chain([[58, 1, 2.2], [104, 1.1, 1.8], [190, 1, .9], [370, .8, .30]])); setLoudness(out, .24); filterLoop(grit, top); setLoudness(grit, .15);
+  for (let i = 0; i < n; i++) { const t = i / RATE, r = rough(t); out[i] = Math.tanh((out[i] * Math.max(.15, 1 + .55 * lump(t) + .22 * r) + grit[i] * Math.max(.25, 1 + .45 * r)) * 1.7); } return setLoudness(out, .2);
+}
+// Sliding on it: the tyre ploughs. A coarse, tearing scrape in chunks, and clods flung away.
+export function ploughLoop() {
+  const secs = 2.9, n = Math.round(secs * RATE), out = new Float32Array(n).map(noise), clods = crumbs(secs, 420, 180, 1100, .014), tear = wobble(secs, 13, 41, 10), heave = wobble(secs, 2, 8, 6), top = biquad('low', 3000);
+  filterLoop(out, chain([[120, .9, 1.5], [270, .9, 1.5], [560, .9, 1], [1150, .8, .42]])); setLoudness(out, .26); filterLoop(clods, top); setLoudness(clods, .2);
+  for (let i = 0; i < n; i++) { const t = i / RATE; out[i] = Math.tanh((out[i] * Math.max(.08, 1 + .72 * tear(t) + .28 * heave(t)) + clods[i]) * 2); } return setLoudness(out, .2);
+}
+// Loose stones, deep: the same crumbs, bigger and brighter, over a heavy drag.
+export function stonesLoop() {
+  const secs = 3.1, n = Math.round(secs * RATE), out = new Float32Array(n).map(noise), a = crumbs(secs, 900, 500, 3200, .005), b = crumbs(secs, 160, 200, 900, .012), drag = wobble(secs, 7, 27, 9);
+  filterLoop(out, chain([[90, .9, 1.7], [240, .9, 1.1], [620, .8, .5]])); setLoudness(out, .17); setLoudness(a, .19); setLoudness(b, .14); for (let i = 0; i < n; i++) out[i] = Math.tanh((out[i] * Math.max(.15, 1 + .6 * drag(i / RATE)) + a[i] + b[i]) * 1.7); return setLoudness(out, .2);
+}
+// A wheel drops into a rut: the suspension thumps.
+export function rut() { const out = shot(.24), k = between(.8, 1.25); ring(out, 0, [[62 * k, .045, 1], [118 * k, .028, .6], [236 * k, .012, .3]], 1); burst(out, 0, .006, .5, biquad('low', 900)); return finish(out, .85, .06, 1.4); }
 // Bodywork ground away along something hard: a scream from the panel, chatter, and sparks.
 export function grindLoop() {
   const secs = 2.3, n = Math.round(secs * RATE), out = new Float32Array(n).map(noise), jump = wobble(secs, 16, 60, 9), slow = wobble(secs, 1, 6, 5), cry = rubber(secs, [[873, 1], [1322, .7], [2140, .4]], .03, 1.2, .5);
